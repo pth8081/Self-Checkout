@@ -304,11 +304,62 @@ function NewKey({ stores, onClose, onDone }) {
     <button class="btn txt" type="button" onClick=${onClose}>Hủy</button></form><//>`;
 }
 
+/** Luân chuyển khóa: tạo khóa mới cùng tên và phạm vi; khóa cũ dùng thêm một thời gian chuyển tiếp rồi tự vô hiệu. Khóa mới hiện một lần kèm nút sao chép. */
+function RotateKey({ k, onClose, onDone }) {
+  const [grace, setGrace] = useState('24');
+  const [err, setErr] = useState('');
+  const [made, setMade] = useState(null);
+  const [busy, run] = useBusy();
+  const go1 = async () => {
+    setErr('');
+    const r = await run(async () => { try { return await api.post(`/pos/keys/${k.id}/rotate`, { graceHours: Number(grace) }); } catch (x) { setErr(x.message); throw x; } }, null);
+    if (r) { setMade(r); onDone(); }
+  };
+  if (made) return html`<${Sheet} center><div class="stack">
+    <h2>Khóa mới đã tạo</h2>
+    <${Banner} tone="" title="Khóa chỉ hiện một lần">Sao chép và gửi cho nhà cung cấp Dsmart POS ngay. ${made.oldExpiresAt ? html`Khóa cũ vẫn dùng được đến <strong>${fmt.when(made.oldExpiresAt)}</strong>, sau đó tự vô hiệu.` : 'Khóa cũ đã bị thu hồi.'}<//>
+    <div class="secret" id="new-key" aria-label="Khóa API mới đầy đủ">${made.key}</div>
+    <button class="btn line" onClick=${() => copyText(made.key)}><${Icon} name="copy"/>Sao chép khóa mới</button>
+    <button class="btn primary" onClick=${onClose}>Tôi đã lưu khóa</button></div><//>`;
+  return html`<${Sheet} center onClose=${onClose}><div class="stack">
+    <h2>Luân chuyển khóa "${k.name}"</h2>
+    <div class="muted small">BRG tạo một khóa mới cùng tên và phạm vi. Bạn sao chép khóa mới gửi cho đối tác. Khóa cũ vẫn dùng được trong thời gian chuyển tiếp để hai bên đổi khóa mà không bị gián đoạn.</div>
+    <${Field} label="Khóa cũ còn dùng được thêm"><select class="input" value=${grace} onChange=${(e) => setGrace(e.target.value)} aria-label="Thời gian chuyển tiếp">
+      <option value="24">24 giờ (khuyến nghị)</option><option value="1">1 giờ</option><option value="168">7 ngày</option><option value="0">Thu hồi ngay (Dsmart POS sẽ gián đoạn tới khi đổi khóa)</option></select><//>
+    ${err && html`<div class="errtext" role="alert">${err}</div>`}
+    <button class="btn primary" disabled=${busy} onClick=${go1}>${busy ? html`<${Spinner} sm/>` : 'Tạo khóa mới'}</button>
+    <button class="btn line" onClick=${onClose}>Hủy</button></div><//>`;
+}
+
+/** Link API gửi đối tác: bấm để hiện từng link đầy đủ, mỗi link có nút sao chép, và một nút chép cả bộ (kèm cách xác thực) để dán vào email/ứng dụng của Dsmart POS. */
+function ApiLinks({ base }) {
+  const [open, setOpen] = useState(false);
+  const rows = [
+    ['Địa chỉ cơ sở', '', base, 'Mọi lệnh gọi đều bắt đầu bằng địa chỉ này'],
+    ['Lấy giỏ hàng (sau khi quét mã QR)', 'GET', `${base}/baskets/{mã giỏ}?pointCode={mã điểm}`, 'Thay {mã giỏ} bằng mã trong QR, {mã điểm} bằng mã điểm cửa hàng'],
+    ['Báo thanh toán thành công', 'POST', `${base}/baskets/{mã giỏ}/paid`, 'Gửi số tiền thực thu, mã đơn Dsmart POS, các dòng hàng'],
+    ['Hoàn trả', 'POST', `${base}/baskets/{mã giỏ}/refund`, 'Khi khách trả hàng sau thanh toán'],
+    ['Gửi bổ sung hóa đơn điện tử', 'POST', `${base}/baskets/{mã giỏ}/invoice`, 'Khi hóa đơn phát hành chậm'],
+    ['Kiểm tra kết nối', 'GET', `${base}/health`, 'Dùng để thử khóa API và kết nối']
+  ];
+  const all = ['BRG Scan & Checkout: API cho Dsmart POS', `Địa chỉ cơ sở: ${base}`, 'Xác thực: gửi header X-Api-Key: <khóa API do BRG cấp> trong mọi lệnh gọi (khóa gửi riêng, không kèm trong email này)', '',
+    ...rows.slice(1).map((r, i) => `${i + 1}. ${r[0]}: ${r[1]} ${r[2]}`), '', 'Chi tiết dữ liệu gửi và nhận: xem tài liệu API gửi kèm (brg-api-dsmart-pos.docx).'].join('\n');
+  return html`<div class="field"><button class="btn sm line" aria-expanded=${open} onClick=${() => setOpen(!open)}><${Icon} name="link" size=${18}/>${open ? 'Ẩn link API gửi đối tác' : 'Hiện link API gửi đối tác'}</button>
+    ${open && html`<div class="stack" style="margin-top:10px" id="api-links">
+      ${rows.map((r) => html`<div class="card flat tight" key=${r[0]}><div class="small muted">${r[0]}${r[1] ? html` · <strong>${r[1]}</strong>` : ''}</div>
+        <div class="row" style="align-items:flex-start;gap:8px"><code class="grow" style="word-break:break-all;font-size:13px">${r[2]}</code>
+        <button class="btn sm line" onClick=${() => copyText(r[2])} aria-label=${`Sao chép link: ${r[0]}`}><${Icon} name="copy" size=${16}/>Sao chép</button></div>
+        <div class="xs muted">${r[3]}</div></div>`)}
+      <button class="btn primary" onClick=${() => copyText(all)}><${Icon} name="copy" size=${18}/>Sao chép tất cả để gửi đối tác</button>
+      <div class="hint">Gửi kèm tài liệu API (brg-api-dsmart-pos.docx). Khóa API gửi riêng cho đối tác, không dán chung với link.</div></div>`}</div>`;
+}
+
 function PosApiCard({ d, stores, reload }) {
   const keys = useAsync(() => api.get('/pos/keys'), []);
   const guides = useAsync(() => api.get('/guides').catch(() => ({ guides: [] })), []);
   const [adding, setAdding] = useState(false);
   const [revoke, setRevoke] = useState(null);
+  const [rotate, setRotate] = useState(null);
   const [busy, run] = useBusy();
   const base = `${location.origin}/api/pos/v1`;
   const a = d.posApi || { keys: 0, last24h: {} };
@@ -324,6 +375,7 @@ function PosApiCard({ d, stores, reload }) {
       <button class="btn sm primary" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${18}/>Tạo khóa</button></div>
     <div class="field"><label for="pos-base">Địa chỉ API cơ sở</label><div class="row"><input id="pos-base" class="input grow" readonly value=${base} onFocus=${(e) => e.target.select()}/>
       <button class="btn sm line" onClick=${() => copyText(base)} aria-label="Sao chép địa chỉ API"><${Icon} name="copy" size=${18}/>Sao chép</button></div></div>
+    <${ApiLinks} base=${base}/>
     <div class="tiles">
       <${Tile} k="Đã nhận giỏ (24 giờ)" v=${fmt.num(t.claimed)}/><${Tile} k="Đã thanh toán" v=${fmt.num(t.paid)}/><${Tile} k="Đã hủy" v=${fmt.num(t.cancelled)}/>
       <${Tile} k="Lệch tiền" v=${fmt.num(t.differs)} tone=${t.differs ? 'err' : ''}/><${Tile} k="Đang chờ thanh toán" v=${fmt.num(t.waiting)} tone=${t.waiting ? 'warn' : ''}/></div>
@@ -331,10 +383,11 @@ function PosApiCard({ d, stores, reload }) {
       <div class="tblwrap"><table class="tbl"><thead><tr><th>Tên</th><th>Tiền tố khóa</th><th>Phạm vi</th><th>Dùng gần nhất</th><th>Trạng thái</th><th></th></tr></thead>
         <tbody>${k.keys.map((x) => html`<tr key=${x.id} class=${x.active ? '' : 'dim'}><td><b>${x.name}</b><div class="sub">Tạo ${fmt.when(x.createdAt)}${x.createdBy ? ` · ${x.createdBy}` : ''}</div></td>
           <td><code>${x.prefix}…</code></td><td>${sname(x.storeId)}</td><td>${x.lastUsedAt ? fmt.when(x.lastUsedAt) : 'Chưa dùng'}</td>
-          <td>${x.active ? html`<${Pill} tone="ok">Đang dùng<//>` : html`<${Pill}>Đã thu hồi<//>`}</td>
-          <td>${x.active && html`<button class="btn sm danger-line" onClick=${() => setRevoke(x)} aria-label=${`Thu hồi khóa ${x.name}`}>Thu hồi</button>`}</td></tr>`)}</tbody></table></div>`}<//>
+          <td>${x.expiresAt ? html`<${Pill} tone="warn">Hết hạn ${fmt.when(x.expiresAt)}<//>` : x.active ? html`<${Pill} tone="ok">Đang dùng<//>` : html`<${Pill}>${x.expired ? 'Đã hết hạn' : 'Đã thu hồi'}<//>`}</td>
+          <td>${x.active && html`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm line" onClick=${() => setRotate(x)} aria-label=${`Luân chuyển khóa ${x.name}`}><${Icon} name="refresh" size=${16}/>Luân chuyển</button><button class="btn sm danger-line" onClick=${() => setRevoke(x)} aria-label=${`Thu hồi khóa ${x.name}`}>Thu hồi</button></div>`}</td></tr>`)}</tbody></table></div>`}<//>
     <div class="hint">${hasGuide ? html`Xem hướng dẫn <a href="#/huong-dan/13-ket-noi-pos">Kết nối Dsmart POS</a> trong mục Hướng dẫn hệ thống.` : 'Hướng dẫn "Kết nối Dsmart POS" sẽ có trong mục Hướng dẫn hệ thống.'} Bật chế độ thu tiền qua Dsmart POS cho từng chi nhánh ở mục Chi nhánh.</div>
     ${adding && html`<${NewKey} stores=${stores} onClose=${() => setAdding(false)} onDone=${() => { keys.reload(); reload(); }}/>`}
+    ${rotate && html`<${RotateKey} k=${rotate} onClose=${() => setRotate(null)} onDone=${() => { keys.reload(); reload(); }}/>`}
     ${revoke && html`<${Confirm} title="Thu hồi khóa này?" text=${`Khóa "${revoke.name}" sẽ ngừng dùng được ngay. Dsmart POS đang dùng khóa này sẽ không gọi được vào BRG nữa. Không thể hoàn tác.`} ok="Thu hồi" cancel="Giữ lại" danger busy=${busy} onOk=${doRevoke} onCancel=${() => setRevoke(null)}/>`}
   </div>`;
 }

@@ -351,7 +351,7 @@ export default async function adminRoutes(app) {
       }
       if (b.paymentSource !== undefined) {
         if (!['manual', 'pos'].includes(b.paymentSource)) throw bad('BAD_SOURCE', 'Nguồn thu tiền chỉ có manual hoặc pos');
-        if (b.paymentSource === 'pos' && !db.prepare('SELECT 1 FROM integration_keys WHERE active = 1 AND (store_id IS NULL OR store_id = ?)').get(id)) {
+        if (b.paymentSource === 'pos' && !db.prepare('SELECT 1 FROM integration_keys WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?) AND (store_id IS NULL OR store_id = ?)').get(nowIso(), id)) {
           throw conflict('NO_POS_KEY', 'Chưa có khóa API cho Dsmart POS dùng được ở chi nhánh này. Hãy tạo khóa ở mục Tích hợp trước');
         }
         if (b.paymentSource !== cur.payment_source) {
@@ -518,7 +518,7 @@ export default async function adminRoutes(app) {
         posApi: (() => {
           const since = new Date(Date.now() - 86400_000).toISOString();
           const n = (w) => db.prepare(`SELECT COUNT(*) n FROM transactions WHERE pos_order_ref IS NOT NULL AND pos_claimed_at >= ? ${w}`).get(since).n;
-          return { keys: db.prepare('SELECT COUNT(*) n FROM integration_keys WHERE active = 1').get().n, lastUsedAt: db.prepare('SELECT MAX(last_used_at) t FROM integration_keys').get().t,
+          return { keys: db.prepare('SELECT COUNT(*) n FROM integration_keys WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?)').get(nowIso()).n, lastUsedAt: db.prepare('SELECT MAX(last_used_at) t FROM integration_keys').get().t,
             last24h: { claimed: n(''), paid: n(`AND pos_status = 'paid'`), cancelled: n(`AND pos_status = 'cancelled'`), differs: n(`AND pos_amount IS NOT NULL AND pos_amount != total`), waiting: n(`AND pos_status = 'claimed'`) } };
         })(),
         isProd: config.isProd,
@@ -542,8 +542,9 @@ export default async function adminRoutes(app) {
     // ---------------- Khóa API cho Dsmart POS gọi vào ----------------
     s.get('/pos/keys', async (req) => {
       chainOnly(req);
-      return { keys: db.prepare('SELECT id, name, prefix, store_id, active, created_by, created_at, last_used_at FROM integration_keys ORDER BY id DESC').all()
-        .map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, storeId: k.store_id, active: !!k.active, createdBy: k.created_by, createdAt: k.created_at, lastUsedAt: k.last_used_at })) };
+      const now = nowIso();
+      return { keys: db.prepare('SELECT id, name, prefix, store_id, active, created_by, created_at, last_used_at, expires_at, rotated_from FROM integration_keys ORDER BY id DESC').all()
+        .map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, storeId: k.store_id, active: !!k.active && !(k.expires_at && k.expires_at <= now), expiresAt: k.active && k.expires_at && k.expires_at > now ? k.expires_at : null, expired: !!k.active && !!k.expires_at && k.expires_at <= now, rotatedFrom: k.rotated_from, createdBy: k.created_by, createdAt: k.created_at, lastUsedAt: k.last_used_at })) };
     });
     s.post('/pos/keys', async (req) => {
       chainOnly(req);
@@ -556,6 +557,27 @@ export default async function adminRoutes(app) {
       const r = db.prepare('INSERT INTO integration_keys(name,key_hash,prefix,store_id,created_by,created_at) VALUES(?,?,?,?,?,?)').run(name.slice(0, 60), k.hash, k.prefix, storeId, req.user.id, nowIso());
       audit(db, { storeId, actorType: 'admin', actorId: req.user.id, action: 'pos.key_created', entity: 'integration_key', entityId: String(r.lastInsertRowid), data: { name } });
       return { id: r.lastInsertRowid, key: k.raw, prefix: k.prefix, note: 'Khóa chỉ hiện một lần, hãy chép và gửi cho nhà cung cấp Dsmart POS' };
+    });
+    // Luân chuyển khóa: tạo khóa mới cùng tên và phạm vi, khóa cũ còn dùng thêm một thời gian chuyển tiếp (hoặc thu hồi ngay) để hai bên đổi khóa không bị gián đoạn.
+    s.post('/pos/keys/:id/rotate', async (req) => {
+      chainOnly(req);
+      reauth(req);
+      const old = db.prepare('SELECT * FROM integration_keys WHERE id = ?').get(Number(req.params.id));
+      if (!old || !old.active || (old.expires_at && old.expires_at <= nowIso())) throw notFound('KEY_NOT_FOUND', 'Không tìm thấy khóa đang dùng');
+      if (old.expires_at) throw conflict('ALREADY_ROTATING', 'Khóa này đang trong thời gian chuyển tiếp (đã có khóa mới thay thế). Hãy dùng khóa mới hoặc thu hồi khóa cũ.');
+      const gh = req.body?.graceHours;
+      const grace = gh === undefined ? 24 : (typeof gh === 'number' || (typeof gh === 'string' && /^\d+$/.test(gh)) ? Number(gh) : NaN); // chỉ nhận số, không để null/rỗng/mảng thành 0 (thu hồi ngay)
+      if (![0, 1, 24, 168].includes(grace)) throw bad('BAD_GRACE', 'Thời gian chuyển tiếp chỉ có 0 (thu hồi ngay), 1, 24 hoặc 168 giờ');
+      const k = newKey();
+      const ts = nowIso();
+      let newId; let oldExpires = null;
+      db.transaction(() => {
+        newId = db.prepare('INSERT INTO integration_keys(name,key_hash,prefix,store_id,created_by,created_at,rotated_from) VALUES(?,?,?,?,?,?,?)').run(old.name, k.hash, k.prefix, old.store_id, req.user.id, ts, old.id).lastInsertRowid;
+        if (grace === 0) db.prepare('UPDATE integration_keys SET active = 0 WHERE id = ?').run(old.id);
+        else { oldExpires = new Date(Date.now() + grace * 3600_000).toISOString(); db.prepare('UPDATE integration_keys SET expires_at = ? WHERE id = ?').run(oldExpires, old.id); }
+        audit(db, { storeId: old.store_id, actorType: 'admin', actorId: req.user.id, action: 'pos.key_rotated', entity: 'integration_key', entityId: String(old.id), data: { name: old.name, newKeyId: Number(newId), graceHours: grace } }); // cùng giao dịch: tạo khóa mới và ghi nhật ký cùng thành công hoặc cùng hủy
+      })();
+      return { id: newId, key: k.raw, prefix: k.prefix, name: old.name, oldKeyId: old.id, oldExpiresAt: oldExpires, note: 'Khóa mới chỉ hiện một lần, hãy chép và gửi cho nhà cung cấp Dsmart POS' };
     });
     s.delete('/pos/keys/:id', async (req) => {
       chainOnly(req);

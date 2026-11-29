@@ -585,3 +585,9 @@ Khách có thể quét rồi bỏ đi, hoặc bấm Thanh toán nhưng không ra
 ## Cấu hình thời gian và giới hạn giỏ hàng (từ phiên bản 4.9)
 
 Trang quản trị **Giỏ hàng: thời gian & giới hạn** cho quản trị chuỗi đặt 6 giá trị chung cho toàn chuỗi và ghi đè riêng từng chi nhánh (`GET/PUT /api/a/cart-limits`, `PUT /api/a/cart-limits/stores/{mã chi nhánh}`): hạn chờ thanh toán tại quầy (mặc định 30 phút), hạn giữ sau khi đã thanh toán (180 phút), hạn không thao tác (3 giờ), thời gian tối đa một lần mua sắm (0 = không giới hạn), số mã hàng khác nhau tối đa (200), số lượng tối đa mỗi mã (99). Giá trị riêng của chi nhánh ưu tiên hơn giá trị chung; các biến môi trường cũ (`LOCKED_TTL_MINUTES`, `RECEIPT_TTL_MIN`, `CART_TTL_HOURS`, `MAX_CART_ITEMS`) vẫn là mặc định khi chưa cấu hình. Quản trị chi nhánh chỉ xem. **API gửi cho Dsmart POS không đổi**; Dsmart POS báo thanh toán muộn sau khi giỏ đã tự giải phóng vẫn được nhận.
+
+## Luân chuyển khóa API và link API gửi đối tác (từ phiên bản 5.1)
+
+- **Luân chuyển khóa:** ở mục Tích hợp, bấm "Luân chuyển" trên một khóa để tạo khóa mới cùng tên và phạm vi (`POST /api/a/pos/keys/{id}/rotate`, `graceHours` là 0, 1, 24 hoặc 168). Khóa mới hiện một lần kèm nút sao chép. Khóa cũ vẫn dùng được trong thời gian chuyển tiếp rồi tự vô hiệu (`expires_at`), hoặc thu hồi ngay khi chọn 0. Khóa đang chuyển tiếp không luân chuyển tiếp được (`409 ALREADY_ROTATING`).
+- **Link API gửi đối tác:** thẻ "Dsmart POS gọi vào BRG" có nút "Hiện link API gửi đối tác": địa chỉ cơ sở và link đầy đủ của từng lệnh (lấy giỏ, báo thanh toán, hoàn trả, bổ sung hóa đơn, kiểm tra kết nối), mỗi link có nút sao chép, và một nút chép cả bộ kèm cách xác thực `X-Api-Key`. Khóa API không nằm trong nội dung sao chép, gửi riêng cho đối tác.
+- **API gửi cho Dsmart POS không đổi.**

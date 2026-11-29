@@ -62,6 +62,7 @@ const ACTION_VI = {
   'limits.global_saved': () => 'Đổi cấu hình giỏ hàng chung',
   'limits.store_saved': () => 'Đổi cấu hình giỏ hàng của chi nhánh',
   'pos.key_created': () => 'Tạo khóa API cho Dsmart POS',
+  'pos.key_rotated': () => 'Luân chuyển khóa API của Dsmart POS',
   'pos.key_revoked': () => 'Thu hồi khóa API của Dsmart POS',
   'pos.claimed': () => 'Dsmart POS nhận giỏ hàng',
   'pos.released': () => 'Quản lý nhả giỏ khỏi Dsmart POS',
