@@ -135,8 +135,8 @@ Kết quả:
 
 - `items`: dựng đơn từ `sku` (SKU_ID) và `qty` (xem "Cấu trúc dữ liệu giỏ hàng" ngay dưới). Mặt hàng mà hệ thống giá chưa có giá thì `name` và `unitPrice` là `null`: Dsmart POS tự tra tên và tính giá theo mã vạch. `name` và `unitPrice` chỉ để hiển thị tham khảo, **Dsmart POS tự tính giá** theo hệ thống của mình. `total` là tạm tính của BRG Scan & Checkout, chỉ để đối chiếu, **không dùng làm số tiền thu**.
 - `status`: chỉ khi là `awaiting_counter` mới tạo đơn. `cancelled` (kèm `reason: "expired"` nếu mã quá hạn, mục 6.6) hoặc `paid` thì báo thu ngân và **không tạo đơn**.
-- Lỗi: `409 POINT_MISMATCH` (mã điểm khác cửa hàng của giỏ, **không trả hàng**), `400 POINT_REQUIRED` (thiếu `pointCode`), `403 STORE_FORBIDDEN` (khóa API không dùng cho chi nhánh này).
-- **`404 BASKET_NOT_FOUND`**: máy chủ không có giỏ với mã này. Điện thoại chỉ hiện mã QR **sau khi máy chủ đã nhận giỏ**, nên với mã đọc đúng thì không gặp lỗi này. Nếu gặp, thử lại sau 1 đến 2 giây một lần; vẫn không được thì báo thu ngân "Mã không hợp lệ, nhờ khách bấm Thanh toán lại".
+- Lỗi: `409 POINT_MISMATCH` (mã điểm khác cửa hàng của giỏ, **không trả hàng**), `400 POINT_REQUIRED` (thiếu `pointCode`).
+- **`404 BASKET_NOT_FOUND`**: máy chủ không có giỏ với mã này, hoặc giỏ thuộc chi nhánh mà khóa API không dùng cho (không lộ mã giỏ có thật). Điện thoại chỉ hiện mã QR **sau khi máy chủ đã nhận giỏ**, nên với mã đọc đúng thì không gặp lỗi này. Nếu gặp, thử lại sau 1 đến 2 giây một lần; vẫn không được thì báo thu ngân "Mã không hợp lệ, nhờ khách bấm Thanh toán lại".
 - Có thể gọi lại nhiều lần an toàn, lệnh này **không thay đổi dữ liệu**.
 
 ### Cấu trúc dữ liệu giỏ hàng
@@ -315,9 +315,8 @@ Dạng `{ "error": "MÃ", "message": "…" }`.
 |------|--------|---------|---------|
 | 400 | `POINT_REQUIRED` | Thiếu `pointCode` | Gửi lại có `pointCode` |
 | 409 | `POINT_MISMATCH` | **Mã điểm không khớp** cửa hàng của giỏ | **Không thử lại, không thanh toán**, báo quản lý |
-| 400 | `BAD_AMOUNT`, `BAD_METHOD`, `BAD_LINES`, `REF_REQUIRED` | Dữ liệu gửi sai | Sửa rồi gửi lại (không tự thử lại) |
+| 400 | `BAD_AMOUNT`, `BAD_METHOD`, `BAD_PAYMENTS`, `BAD_LINES`, `REF_REQUIRED` | Dữ liệu gửi sai | Sửa rồi gửi lại (không tự thử lại) |
 | 401 | `NO_API_KEY`, `BAD_API_KEY` | Khóa thiếu, sai hoặc bị thu hồi | Không thử lại, báo quản lý |
-| 403 | `STORE_FORBIDDEN` | Khóa không dùng cho chi nhánh này | Không thử lại |
 | 404 | `BASKET_NOT_FOUND` | Chưa thấy giỏ với mã này (thường do đọc sai mã giỏ) | Kiểm tra mã giỏ, **thử lại sau vài giây** |
 | 409 | `REF_IN_USE` | Giỏ đã gắn với đơn Dsmart POS khác hoặc mã đơn dùng cho giỏ khác | Không thử lại, báo quản lý |
 | 409 | `ORDER_CANCELLED` | Đơn đã bị Dsmart POS hủy hoặc hủy sau khi thanh toán | Không thử lại, đối soát tay |

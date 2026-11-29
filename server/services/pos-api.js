@@ -366,8 +366,7 @@ export function basketStatus(ctx, scope, code, query = {}) {
   const point = String(query.pointCode || '').trim();
   if (!point) throw bad('POINT_REQUIRED', 'pointCode (mã điểm trong mã QR) là bắt buộc');
   const tx = db.prepare('SELECT * FROM transactions WHERE cart_code = ? ORDER BY created_at DESC LIMIT 1').get(String(code).toUpperCase());
-  if (!tx) throw notFound('BASKET_NOT_FOUND', 'Chưa thấy giỏ này. Điện thoại khách có thể đang mất mạng, hãy thử lại sau vài giây');
-  inScope(scope, tx);
+  if (!tx || (scope.storeId && scope.storeId !== tx.store_id)) throw notFound('BASKET_NOT_FOUND', 'Chưa thấy giỏ này. Điện thoại khách có thể đang mất mạng, hãy thử lại sau vài giây'); // giỏ của chi nhánh khác cũng 404: không lộ mã giỏ có thật (giống các lệnh paid, refund, invoice)
   const st = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id);
   if (!st?.pos_code || st.pos_code.toLowerCase() !== point.toLowerCase()) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
   const items = JSON.parse(tx.items_json).map((i, n) => ({ idx: n + 1, sku: i.noPrice ? null : i.sku, barcode: i.barcode, name: i.noPrice ? null : i.name, qty: i.qty, unitPrice: i.noPrice ? null : i.price, priced: !i.noPrice }));

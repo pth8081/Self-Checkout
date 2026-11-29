@@ -122,3 +122,40 @@ test('luân chuyển khóa API: khóa mới cùng tên và phạm vi, khóa cũ 
   assert.ok(app.ctx.db.prepare("SELECT 1 FROM audit_events WHERE action = 'pos.key_rotated'").get());
   await app.close();
 });
+
+test('lấy giỏ bằng khóa của chi nhánh khác: 404 như các lệnh khác, không lộ mã giỏ có thật', async () => {
+  const app = await makeApp({ basket: true });
+  const admin = (await adminLogin(app)).body.token;
+  const kTd = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS TD', storeId: 'TD' } })).body.key;
+  const kQ7 = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS Q7', storeId: 'Q7' } })).body.key;
+  const s = await call(app, 'POST', '/api/c/sessions', { body: { storeId: 'Q7' } });
+  await call(app, 'POST', `/api/c/sessions/${s.body.session.id}/ops`, { body: { ops: [{ id: 'a', type: 'scan', barcode: barcodeOf(app, 'Q7', 'SUA01') }] } });
+  await call(app, 'POST', `/api/c/sessions/${s.body.session.id}/basket`, { body: { ref: 'Q7-SCOPE23456' } });
+  const other = await pos(app, kTd, 'GET', '/baskets/Q7-SCOPE23456?pointCode=SP-Q7');
+  const none = await pos(app, kTd, 'GET', '/baskets/Q7-KHONGCO2345?pointCode=SP-Q7');
+  assert.equal(other.status, 404); assert.equal(other.body.error, 'BASKET_NOT_FOUND');
+  assert.equal(none.status, 404); // giống hệt mã giỏ không tồn tại
+  assert.equal((await pos(app, kQ7, 'GET', '/baskets/Q7-SCOPE23456?pointCode=SP-Q7')).status, 200); // đúng chi nhánh thì lấy được
+  await app.close();
+});
+
+test('create-admin --reset-2fa: gỡ mã 2 bước, thu hồi phiên, mở khóa, không đụng mật khẩu', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os'); const path = await import('node:path'); const fs = await import('node:fs');
+  const { openDb } = await import('../server/db.js');
+  const { hashSecret } = await import('../server/auth.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brg-2fa-')); const file = path.join(dir, 'brg.db');
+  try {
+    const db = openDb(file);
+    const pw = hashSecret('MatKhau12345');
+    db.prepare("INSERT INTO staff(id,store_id,name,role,pw_hash,totp_secret,totp_last,session_id,failed,locked_until,created_at) VALUES('QT9999',NULL,'Thử','chain_admin',?,'bi-mat-ma-hoa',123,'sid-cu',4,?,?)").run(pw, new Date(Date.now() + 600_000).toISOString(), new Date().toISOString());
+    db.close();
+    const run = (args) => execFileSync(process.execPath, ['server/create-admin.js', ...args], { env: { ...process.env, DB_FILE: file, BRG_DEV: '1' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.match(run(['--id', 'QT9999', '--reset-2fa']), /Đã gỡ xác thực 2 bước của QT9999/);
+    const d2 = openDb(file); const row = d2.prepare("SELECT totp_secret, totp_last, pw_hash, sec_epoch, session_id, failed, locked_until FROM staff WHERE id='QT9999'").get(); d2.close();
+    assert.equal(row.totp_secret, null); assert.equal(row.totp_last, null);
+    assert.equal(row.session_id, null); assert.equal(row.failed, 0); assert.equal(row.locked_until, null); // phiên bị thu hồi, tài khoản được mở khóa
+    assert.equal(row.pw_hash, pw); assert.ok(row.sec_epoch); // mật khẩu giữ nguyên; token cũ mất hiệu lực nhờ mốc thu hồi
+    assert.throws(() => run(['--id', 'QT0000', '--reset-2fa']), /Không có tài khoản/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
