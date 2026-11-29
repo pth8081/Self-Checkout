@@ -178,6 +178,11 @@ Script này: sao lưu CSDL, `git pull --ff-only`, `npm ci --omit=dev`, tạo l�
 
 - Khi khởi động lại, ứng dụng **tắt gọn**: ngừng nhận yêu cầu mới, chờ yêu cầu đang chạy xong rồi thoát (tối đa 8 giây), PM2 bật lại ngay. Gián đoạn khoảng 1 đến 2 giây. Khách đang quét không mất giỏ (giỏ lưu trên điện thoại và gửi lại được); nhân viên thao tác lại nếu đúng lúc đó gặp lỗi mạng.
 - Nên cập nhật ngoài giờ bán hàng đông.
+- **Lưu ý khi nâng cấp từ bản dưới 3.9:** `APP_SECRET` trong `.env` phải dài **ít nhất 32 ký tự**, nếu không máy chủ không khởi động (`deploy/update.sh` kiểm tra và dừng trước khi khởi động lại). Nếu phải đổi `APP_SECRET`, các bí mật đã lưu (khóa API giá, mật khẩu email, mã 2 bước của quản trị) không đọc được nữa: nhập lại khóa API giá và mật khẩu email ở trang Tích hợp, quản trị đã bật 2 bước sẽ không đăng nhập được: chạy trên máy chủ `node server/create-admin.js --id QT0001 --reset-2fa` (đổi mã tài khoản cho đúng) để gỡ mã 2 bước cũ, rồi đăng nhập bằng mật khẩu và thiết lập lại 2 bước (khi chính sách bắt buộc 2 bước đang bật, là mặc định); khóa API của Dsmart POS và mật khẩu đăng nhập **không** bị ảnh hưởng.
+- **Từ bản 3.9** máy chủ mặc định chỉ lắng nghe `127.0.0.1` khi chạy production (đứng sau Nginx); muốn nghe địa chỉ khác thì đặt `HOST` trong `.env`.
+- **Từ bản 4.0** có thêm ràng buộc duy nhất cho mã đơn Dsmart POS trong từng cửa hàng; nếu dữ liệu cũ đã trùng mã, lúc khởi động có cảnh báo trong nhật ký và hệ thống vẫn chạy bình thường (xem `CHANGELOG.md`).
+- **Từ bản 4.9** thời gian chờ thanh toán, hạn giữ, hạn không thao tác và giới hạn quét chỉnh được ở trang quản trị "Giỏ hàng: thời gian & giới hạn"; các biến `.env` tương ứng chỉ còn là mặc định.
+- **Từ bản 5.1** khóa API của Dsmart POS luân chuyển được ở mục Tích hợp (khóa cũ dùng tiếp trong thời gian chuyển tiếp). Hai cột mới của bảng khóa được thêm tự động khi khởi động.
 - **Cấu trúc CSDL:** khi khởi động, ứng dụng tự tạo bảng còn thiếu và tự **thêm cột mới** vào bảng đang có (không xóa hay đổi dữ liệu cũ). Vẫn luôn sao lưu trước khi cập nhật (script đã làm).
 - **Quay lại bản cũ:** `git checkout <bản-cũ>`, `npm ci --omit=dev`, `npm run build:sw`, `pm2 restart brg-self-checkout`. Nếu bản mới đã đổi cấu trúc CSDL thì khôi phục thêm bản sao lưu (mục 6).
 

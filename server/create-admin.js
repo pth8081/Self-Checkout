@@ -1,5 +1,6 @@
 // Tạo tài khoản quản trị đầu tiên khi triển khai thật (không dùng dữ liệu mẫu).
 //   Đặt lại mật khẩu tài khoản đã có: thêm --reset.
+//   Gỡ xác thực 2 bước (mất app, hoặc đổi APP_SECRET làm khóa 2 bước không đọc được): node server/create-admin.js --id QT0001 --reset-2fa
 //   node server/create-admin.js --id QT0001 --name "Quản trị chuỗi" --password "MatKhauManh123"
 import '../scripts/load-env.js';
 import { config } from './config.js';
@@ -13,6 +14,16 @@ const name = arg('name') || 'Quản trị chuỗi';
 // Ưu tiên biến môi trường BRG_ADMIN_PASSWORD (không hiện trong danh sách tiến trình / lịch sử lệnh); --password vẫn dùng được nhưng nên tránh.
 const password = process.env.BRG_ADMIN_PASSWORD || arg('password');
 const pin = arg('pin');
+if (process.argv.includes('--reset-2fa')) {
+  // Chỉ chạy được trên máy chủ (cần quyền truy cập CSDL). Gỡ mã 2 bước và thu hồi mọi phiên đang đăng nhập của tài khoản; lần đăng nhập sau bằng mật khẩu sẽ được yêu cầu thiết lập lại 2 bước.
+  if (!/^[A-Z0-9]{3,10}$/.test(id)) { console.error('Mã tài khoản gồm 3–10 chữ hoa hoặc số.'); process.exit(1); }
+  const db2 = openDb(config.db);
+  const u = db2.prepare('SELECT id FROM staff WHERE id = ?').get(id);
+  if (!u) { console.error(`Không có tài khoản ${id}.`); process.exit(1); }
+  db2.prepare('UPDATE staff SET totp_secret = NULL, totp_last = NULL, failed = 0, locked_until = NULL, sec_epoch = ?, session_id = NULL WHERE id = ?').run(nowIso(), id);
+  console.log(`Đã gỡ xác thực 2 bước của ${id} và thu hồi các phiên đăng nhập. Đăng nhập tại /a/ bằng mật khẩu rồi thiết lập lại 2 bước.`);
+  process.exit(0);
+}
 if (!/^[A-Z0-9]{3,10}$/.test(id)) { console.error('Mã tài khoản gồm 3–10 chữ hoa hoặc số.'); process.exit(1); }
 if (!password || password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { console.error('Cần --password tối thiểu 8 ký tự, có cả chữ và số.'); process.exit(1); }
 if (pin && !/^\d{4,6}$/.test(pin)) { console.error('PIN gồm 4–6 chữ số.'); process.exit(1); }
