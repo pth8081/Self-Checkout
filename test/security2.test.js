@@ -122,3 +122,19 @@ test('luân chuyển khóa API: khóa mới cùng tên và phạm vi, khóa cũ 
   assert.ok(app.ctx.db.prepare("SELECT 1 FROM audit_events WHERE action = 'pos.key_rotated'").get());
   await app.close();
 });
+
+test('lấy giỏ bằng khóa của chi nhánh khác: 404 như các lệnh khác, không lộ mã giỏ có thật', async () => {
+  const app = await makeApp({ basket: true });
+  const admin = (await adminLogin(app)).body.token;
+  const kTd = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS TD', storeId: 'TD' } })).body.key;
+  const kQ7 = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS Q7', storeId: 'Q7' } })).body.key;
+  const s = await call(app, 'POST', '/api/c/sessions', { body: { storeId: 'Q7' } });
+  await call(app, 'POST', `/api/c/sessions/${s.body.session.id}/ops`, { body: { ops: [{ id: 'a', type: 'scan', barcode: barcodeOf(app, 'Q7', 'SUA01') }] } });
+  await call(app, 'POST', `/api/c/sessions/${s.body.session.id}/basket`, { body: { ref: 'Q7-SCOPE23456' } });
+  const other = await pos(app, kTd, 'GET', '/baskets/Q7-SCOPE23456?pointCode=SP-Q7');
+  const none = await pos(app, kTd, 'GET', '/baskets/Q7-KHONGCO2345?pointCode=SP-Q7');
+  assert.equal(other.status, 404); assert.equal(other.body.error, 'BASKET_NOT_FOUND');
+  assert.equal(none.status, 404); // giống hệt mã giỏ không tồn tại
+  assert.equal((await pos(app, kQ7, 'GET', '/baskets/Q7-SCOPE23456?pointCode=SP-Q7')).status, 200); // đúng chi nhánh thì lấy được
+  await app.close();
+});

@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 5.2 (2026-11-29)
+
+- Lấy giỏ bằng khóa của chi nhánh khác trả 404 như các lệnh khác; tài liệu API gửi đối tác bản 1.4
+
 ## 5.1 (2026-11-29)
 
 - Luân chuyển khóa API, hiện link API gửi đối tác, sửa trang cấu hình giỏ hàng trên điện thoại, sửa chữ in đậm trong khung thông báo, thêm quy tắc review code
