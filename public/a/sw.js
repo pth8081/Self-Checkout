@@ -1,5 +1,5 @@
 // Tạo tự động bởi scripts/build-sw.js, không sửa tay.
-const VERSION = 'e8ad4e51fa28';
+const VERSION = '063cee0680fe';
 const CACHE = 'brg-a-' + VERSION;
 const SHELL = [
  "/a/",

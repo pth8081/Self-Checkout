@@ -10,7 +10,8 @@ export default async function posRoutes(app) {
     const h = req.headers.authorization || '';
     const key = h.startsWith('Bearer ') ? h.slice(7).trim() : req.headers['x-api-key'];
     if (!key) throw unauthorized('NO_API_KEY', 'Thiếu khóa API (Authorization: Bearer <khóa>)');
-    const row = db.prepare('SELECT * FROM integration_keys WHERE key_hash = ? AND active = 1').get(hashKey(String(key)));
+    // Khóa đang luân chuyển còn dùng được đến `expires_at` (thời gian chuyển tiếp), sau đó tự vô hiệu.
+    const row = db.prepare('SELECT * FROM integration_keys WHERE key_hash = ? AND active = 1 AND (expires_at IS NULL OR expires_at > ?)').get(hashKey(String(key)), nowIso());
     if (!row) throw unauthorized('BAD_API_KEY', 'Khóa API không đúng hoặc đã bị thu hồi');
     db.prepare('UPDATE integration_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), row.id);
     req.scope = { keyId: row.id, name: row.name, storeId: row.store_id };

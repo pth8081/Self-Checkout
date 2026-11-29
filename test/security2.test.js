@@ -88,3 +88,37 @@ test('mã đơn Dsmart: duy nhất trong từng cửa hàng ở cả tầng CSDL
   assert.throws(() => mk('T-A2', stores[0], 'HD0001'), /UNIQUE/); // cùng cửa hàng: bị chặn
   await app.close();
 });
+
+test('luân chuyển khóa API: khóa mới cùng tên và phạm vi, khóa cũ dùng tiếp trong thời gian chuyển tiếp rồi tự vô hiệu, thu hồi ngay khi chọn 0', async () => {
+  const app = await makeApp({ basket: true });
+  const admin = (await adminLogin(app)).body.token;
+  const mk = async (storeId) => (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'Dsmart quầy', storeId } })).body;
+  const health = (key) => pos(app, key, 'GET', '/health');
+  const k1 = await mk('Q7');
+  for (const bad of [5, null, '', false, [], 'abc']) assert.equal((await call(app, 'POST', `/api/a/pos/keys/${k1.id}/rotate`, { token: admin, body: { graceHours: bad } })).body.error, 'BAD_GRACE', JSON.stringify(bad)); // không để giá trị lạ thành 0 (thu hồi ngay)
+  assert.equal((await health(k1.key)).status, 200); // khóa chưa bị thu hồi nhầm
+  const r = await call(app, 'POST', `/api/a/pos/keys/${k1.id}/rotate`, { token: admin, body: {} }); // mặc định 24 giờ
+  assert.equal(r.status, 200); assert.ok(r.body.key.startsWith('brgpos_')); assert.notEqual(r.body.key, k1.key); assert.ok(r.body.oldExpiresAt);
+  assert.equal((await health(k1.key)).status, 200); // khóa cũ còn dùng trong thời gian chuyển tiếp
+  assert.equal((await call(app, 'POST', `/api/a/pos/keys/${k1.id}/rotate`, { token: admin, body: {} })).body.error, 'ALREADY_ROTATING'); // khóa đang chuyển tiếp không luân chuyển tiếp
+  assert.equal((await health(r.body.key)).status, 200);
+  const list = (await call(app, 'GET', '/api/a/pos/keys', { token: admin })).body.keys;
+  const newRow = list.find((x) => x.id === r.body.id); const oldRow = list.find((x) => x.id === k1.id);
+  assert.equal(newRow.name, 'Dsmart quầy'); assert.equal(newRow.storeId, 'Q7'); assert.equal(newRow.rotatedFrom, k1.id);
+  assert.ok(oldRow.expiresAt && oldRow.active);
+  app.ctx.db.prepare("UPDATE integration_keys SET expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), k1.id); // hết thời gian chuyển tiếp
+  assert.equal((await health(k1.key)).status, 401);
+  assert.equal((await health(r.body.key)).status, 200);
+  assert.equal((await call(app, 'POST', `/api/a/pos/keys/${k1.id}/rotate`, { token: admin, body: {} })).status, 404); // khóa đã hết hạn không luân chuyển được
+  // khóa hết hạn không được tính là khóa dùng được
+  const stats = (await call(app, 'GET', '/api/a/integrations', { token: admin })).body;
+  assert.equal(stats.posApi.keys, 1); // chỉ còn khóa mới
+  const k2 = await mk(null);
+  const r0 = await call(app, 'POST', `/api/a/pos/keys/${k2.id}/rotate`, { token: admin, body: { graceHours: 0 } });
+  assert.equal(r0.body.oldExpiresAt, null);
+  assert.equal((await health(k2.key)).status, 401); // thu hồi ngay
+  const q7 = (await adminLogin(app, 'QT0007')).body.token;
+  assert.equal((await call(app, 'POST', `/api/a/pos/keys/${r.body.id}/rotate`, { token: q7, body: {} })).status, 403);
+  assert.ok(app.ctx.db.prepare("SELECT 1 FROM audit_events WHERE action = 'pos.key_rotated'").get());
+  await app.close();
+});
