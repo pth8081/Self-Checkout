@@ -16,7 +16,9 @@ import { verifyTotp, matchTotpStep, randomSecret, otpauthUri } from '../services
 import { audit } from '../services/audit.js';
 import { retryPendingInvoices } from '../services/invoice.js';
 import { getStoreConfig, txView, voidTransaction, resolveHeld, shiftStats, markExited } from '../services/core.js';
+import { priceStatus } from '../services/price-api.js';
 import { limitsConfig, saveGlobal, saveStore } from '../services/limits.js';
+import { storeQrPdf } from '../services/qr-pdf.js';
 import { newKey, previewCart, claimCart, orderPaid, orderCancelled, orderStatus, posLinkConfig, savePosLinkConfig } from '../services/pos-api.js';
 import { userView } from './staff.js';
 import { registerGuides } from './guides.js';
@@ -219,10 +221,11 @@ export default async function adminRoutes(app) {
         const d = localDate(new Date(new Date(`${date}T12:00:00Z`).getTime() - i * 86400_000).toISOString());
         days.push({ date: d, revenue: dayStats(null, d).revenue });
       }
-      const stores = db.prepare('SELECT s.*, c.pos_stale_minutes stale FROM stores s JOIN store_config c ON c.store_id = s.id ORDER BY s.name').all().map((st) => {
+      const stores = db.prepare('SELECT s.*, c.pos_stale_minutes stale, c.checkout_mode mode FROM stores s JOIN store_config c ON c.store_id = s.id ORDER BY s.name').all().map((st) => {
         const d = dayStats(st.id, date); const lag = lagMinutes(st.id);
+        // Chi nhánh dùng giỏ QR không đồng bộ cả danh mục từ Dsmart POS (giá tra từng mặt hàng qua API giá) nên "lần đồng bộ cuối" không có ý nghĩa: không cảnh báo chậm.
         return { id: st.id, name: st.name, enabled: !!st.enabled, tx: d.tx, revenue: d.revenue,
-          mismatchRate: d.tx ? d.mismatches / d.tx : null, posLagMinutes: lag, posStale: lag != null && lag > st.stale, staleLimit: st.stale };
+          mismatchRate: d.tx ? d.mismatches / d.tx : null, posLagMinutes: lag, posStale: st.mode !== 'basket' && lag != null && lag > st.stale, staleLimit: st.stale };
       });
       const enabled = stores.filter((x) => x.enabled).length;
       return {
@@ -230,6 +233,7 @@ export default async function adminRoutes(app) {
         tiles: { transactions: total.tx, revenue: total.revenue, mismatchRate: total.tx ? total.mismatches / total.tx : 0, enabledStores: enabled, totalStores: stores.length },
         revenue7: days, stores,
         alerts: {
+          priceApi: priceStatus(ctx),
           stalePos: stores.filter((x) => x.enabled && x.posStale).map((x) => ({ id: x.id, name: x.name, lag: x.posLagMinutes, limit: x.staleLimit })),
           pendingInvoices: db.prepare(`SELECT COUNT(*) n FROM invoices WHERE status='pending'`).get().n,
           held: db.prepare(`SELECT COUNT(*) n FROM transactions WHERE exit_status='held'`).get().n
@@ -262,6 +266,23 @@ export default async function adminRoutes(app) {
     };
     // Nhập, xuất, file mẫu danh sách chi nhánh (CSV). Chỉ quản trị chuỗi.
     s.get('/stores/export', async (req) => { chainOnly(req); return { filename: `chi-nhanh-${localDate()}.csv`, csv: exportStores(db) }; });
+    // Xuất PDF mã QR vào chi nhánh (có tên chi nhánh bên dưới). layout=page (mỗi chi nhánh một trang A4) hoặc grid (6 mã mỗi trang); ids=A,B,C (bỏ trống = tất cả).
+    s.get('/stores/qr.pdf', async (req, reply) => {
+      const layout = req.query?.layout === 'grid' ? 'grid' : 'page';
+      if (req.user.role === 'branch_admin' && !req.user.store_id) throw forbidden('NO_STORE', 'Tài khoản chưa gắn chi nhánh');
+      let rows = db.prepare('SELECT id, name FROM stores ORDER BY name').all();
+      if (req.user.role === 'branch_admin') rows = rows.filter((r) => r.id === req.user.store_id); // quản trị chi nhánh chỉ xuất chi nhánh của mình
+      const ids = String(req.query?.ids || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+      if (ids.length > 500) throw bad('TOO_MANY', 'Chọn tối đa 500 chi nhánh một lần');
+      if (ids.length) { const set = new Set(ids); rows = rows.filter((r) => set.has(r.id)); }
+      if (!rows.length) throw notFound('NO_STORE', 'Không có chi nhánh nào để xuất');
+      if (rows.length > 500) throw bad('TOO_MANY', 'Một file PDF tối đa 500 chi nhánh, hãy chọn bớt'); // pdfkit chạy đồng bộ: giới hạn để không chặn máy chủ
+      const origin = config.publicUrl || `${req.protocol}://${req.headers.host}`;
+      const buf = await storeQrPdf(rows, { layout, origin });
+      reply.header('Content-Type', 'application/pdf').header('Cache-Control', 'no-store')
+        .header('Content-Disposition', `attachment; filename="ma-qr-code-${rows.length === 1 ? `${rows[0].id}-` : ''}${localDate()}.pdf"`);
+      return reply.send(buf);
+    });
     s.get('/stores/template', async (req) => { chainOnly(req); return { filename: 'chi-nhanh-mau.csv', csv: TEMPLATE_CSV }; });
     const storesFile = (req) => {
       const text = String(req.body?.text ?? '');
@@ -506,10 +527,10 @@ export default async function adminRoutes(app) {
       return {
         pos: {
           adapter: ctx.pos.name, connected: true,
-          stores: db.prepare('SELECT s.id, s.name, s.pos_code, c.pos_stale_minutes stale FROM stores s JOIN store_config c ON c.store_id = s.id ORDER BY s.name').all().map((st) => {
-            const lag = lagMinutes(st.id);
+          stores: db.prepare('SELECT s.id, s.name, s.pos_code, c.pos_stale_minutes stale, c.checkout_mode mode FROM stores s JOIN store_config c ON c.store_id = s.id ORDER BY s.name').all().map((st) => {
+            const lag = lagMinutes(st.id); const basket = st.mode === 'basket';
             const unknown = db.prepare(`SELECT COUNT(*) n FROM unknown_barcodes WHERE store_id = ? AND status != 'resolved' AND last_seen >= ?`).get(st.id, new Date(Date.now() - 86400_000).toISOString()).n;
-            return { id: st.id, name: st.name, lastSync: ctx.pos.lastSync(st.id), lagMinutes: lag, stale: lag != null && lag > st.stale, staleLimit: st.stale, unknownBarcodes: unknown, posCode: st.pos_code };
+            return { id: st.id, name: st.name, basket, lastSync: ctx.pos.lastSync(st.id), lagMinutes: lag, stale: !basket && lag != null && lag > st.stale, staleLimit: st.stale, unknownBarcodes: unknown, posCode: st.pos_code };
           })
         },
         einvoice: { provider: ctx.invoicer.name, configured: ctx.invoicer.name !== 'mock', failNext: !!einv.failNext,

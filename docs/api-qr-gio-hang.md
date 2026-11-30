@@ -590,3 +590,9 @@ Trang quản trị **Giỏ hàng: thời gian & giới hạn** cho quản trị 
 - **Luân chuyển khóa:** ở mục Tích hợp, bấm "Luân chuyển" trên một khóa để tạo khóa mới cùng tên và phạm vi (`POST /api/a/pos/keys/{id}/rotate`, `graceHours` là 0, 1, 24 hoặc 168). Khóa mới hiện một lần kèm nút sao chép. Khóa cũ vẫn dùng được trong thời gian chuyển tiếp rồi tự vô hiệu (`expires_at`), hoặc thu hồi ngay khi chọn 0. Khóa đang chuyển tiếp không luân chuyển tiếp được (`409 ALREADY_ROTATING`).
 - **Link API gửi đối tác:** thẻ "Dsmart POS gọi vào BRG" có nút "Hiện link API gửi đối tác": địa chỉ cơ sở và link đầy đủ của từng lệnh (lấy giỏ, báo thanh toán, hoàn trả, bổ sung hóa đơn, kiểm tra kết nối), mỗi link có nút sao chép, và một nút chép cả bộ kèm cách xác thực `X-Api-Key`. Khóa API không nằm trong nội dung sao chép, gửi riêng cho đối tác.
 - **API gửi cho Dsmart POS không đổi.**
+
+## Xuất PDF mã QR chi nhánh và trạng thái tra giá (từ phiên bản 5.4)
+
+- **Xuất PDF mã QR:** trang Chi nhánh có nút "Xuất PDF mã QR" (`GET /api/a/stores/qr.pdf?layout=page|grid&ids=...`): chọn tất cả, các chi nhánh đang lọc hoặc từng chi nhánh; bố cục mỗi chi nhánh một trang A4 hoặc 6 mã mỗi trang. Tên chi nhánh in bên dưới mã. Tên file `ma-qr-code-<ngày>.pdf`. Quản trị chi nhánh chỉ xuất được chi nhánh của mình.
+- **Cảnh báo "Dữ liệu Dsmart POS đang chậm" không còn cho chi nhánh dùng giỏ QR** (BRG không đồng bộ cả danh mục, giá tra từng mặt hàng qua API giá). Tổng quan chuỗi hiện dòng trạng thái tra giá: đang hoạt động (kèm lần tra gần nhất) hoặc lỗi API giá (kèm lý do). Trạng thái tra giá lưu trong bộ nhớ nên chỉ có sau khi máy chủ khởi động và có lần tra giá đầu tiên.
+- **API gửi cho Dsmart POS không đổi.**

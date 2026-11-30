@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 5.4 (2026-11-30)
+
+- Xuất PDF mã QR chi nhánh (2 bố cục), thay cảnh báo đồng bộ POS chậm bằng trạng thái tra giá
+
 ## 5.3 (2026-11-29)
 
 - Chuẩn bị triển khai: kiểm tra APP_SECRET trong update.sh, cờ --reset-2fa, tài liệu và file mẫu triển khai

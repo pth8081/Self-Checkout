@@ -11,6 +11,12 @@ export function Overview({ stores, setStoreId }) {
     <${Async} state=${st}>${(d) => {
       const al = d.alerts, warns = [];
       for (const s of al.stalePos) warns.push(html`<${Banner} key=${s.id} title=${`Dữ liệu Dsmart POS của ${s.name} đang chậm`}>Lần đồng bộ cuối cách đây ${s.lag} phút (ngưỡng cảnh báo ${s.limit} phút).<//>`);
+      const pa = al.priceApi;
+      if (pa?.enabled) {
+        if (pa.error) warns.push(html`<${Banner} key="price" tone="err" title="API giá của đối tác đang lỗi">${pa.error.message || 'Không tra được giá'}, lần gần nhất lúc ${fmt.when(pa.error.at)}. Khách vẫn mua được nhưng mặt hàng hiện "Chưa có giá, thu ngân sẽ tính". Vào mục Tích hợp, thẻ API giá để kiểm tra.<//>`);
+        else if (pa.okAt) warns.push(html`<${Banner} key="price" tone="ok" icon="check" title="Tra giá (API đối tác): đang hoạt động">Lần tra giá thành công gần nhất: ${pa.okMinutesAgo < 1 ? 'vừa xong' : `${pa.okMinutesAgo} phút trước`}.<//>`);
+        else warns.push(html`<${Banner} key="price" tone="info" icon="info" title="Tra giá (API đối tác): đã bật">Chưa có lần tra giá nào từ khi máy chủ khởi động.<//>`);
+      }
       if (al.pendingInvoices > 0) warns.push(html`<${Banner} key="inv" icon="receipt" title=${`${al.pendingInvoices} hóa đơn điện tử đang treo`}>Vào mục Tích hợp để thử xuất lại.<//>`);
       if (al.held > 0) warns.push(html`<${Banner} key="held" tone="err" title=${`${al.held} ca đang chờ quản lý xử lý`}>Khách đang chờ ở cổng. Mở chi nhánh để cho qua hoặc từ chối.<//>`);
       return html`
@@ -36,14 +42,53 @@ export function Overview({ stores, setStoreId }) {
 }
 
 // ============================== A02 Chi nhánh & tính năng ==============================
+/** Tải PDF mã QR (kèm tên chi nhánh bên dưới). ids rỗng = tất cả chi nhánh bạn được xem. layout: 'page' (mỗi chi nhánh một trang A4) | 'grid' (6 mã mỗi trang). */
+async function downloadQrPdf(ids, layout) {
+  const blob = await api.download(`/stores/qr.pdf?layout=${layout}${ids.length ? `&ids=${encodeURIComponent(ids.join(','))}` : ''}`);
+  saveBlob(blob, `ma-qr-code-${ids.length === 1 ? `${ids[0]}-` : ''}${todayStr()}.pdf`);
+}
+
+const Radio = ({ v, cur, set, children }) => html`<label class="row" style="gap:10px;align-items:flex-start;margin:6px 0"><input type="radio" checked=${cur === v} onChange=${() => set(v)} style="margin-top:4px"/><div>${children}</div></label>`;
+
+/** Hộp "Xuất PDF mã QR chi nhánh": chọn phạm vi và bố cục. */
+function QrExport({ stores, filtered, onClose }) {
+  const [scope, setScope] = useState('all');
+  const [layout, setLayout] = useState('page');
+  const [picked, setPicked] = useState(() => new Set());
+  const [q, setQ] = useState('');
+  const [busy, run] = useBusy();
+  const list = scope === 'all' ? stores : scope === 'filtered' ? filtered : stores.filter((s) => picked.has(s.id));
+  const shown = stores.filter((s) => !q.trim() || `${s.name} ${s.id}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (id) => { const n = new Set(picked); n.has(id) ? n.delete(id) : n.add(id); setPicked(n); };
+  const pages = layout === 'grid' ? Math.ceil(list.length / 6) : list.length;
+  const go1 = () => run(async () => { await downloadQrPdf(scope === 'all' ? [] : list.map((s) => s.id), layout); onClose(); }, 'Đã tạo file PDF');
+  return html`<${Sheet} center onClose=${onClose}><div class="stack" id="qr-export" style="text-align:left">
+    <h2>Xuất PDF mã QR chi nhánh</h2>
+    <div class="small muted">Mỗi mã QR có tên chi nhánh in bên dưới. Khách quét mã bằng camera điện thoại để mở app đúng chi nhánh.</div>
+    <div><b class="small">Phạm vi</b>
+      <${Radio} v="all" cur=${scope} set=${setScope}>Tất cả ${stores.length} chi nhánh<//>
+      <${Radio} v="filtered" cur=${scope} set=${setScope}>Chỉ các chi nhánh đang lọc (${filtered.length})<//>
+      <${Radio} v="pick" cur=${scope} set=${setScope}>Chọn từng chi nhánh${scope === 'pick' ? ` (đã chọn ${picked.size})` : ''}<//></div>
+    ${scope === 'pick' && html`<div class="stack" style="gap:6px"><input class="input sm" type="search" placeholder="Tìm chi nhánh" aria-label="Tìm chi nhánh để chọn" value=${q} onInput=${(e) => setQ(e.target.value)}/>
+      <div style="max-height:220px;overflow:auto;border:1px solid var(--line,#E5E7EB);border-radius:12px;padding:6px 10px">${shown.map((s) => html`<label class="row small" key=${s.id} style="gap:8px;padding:4px 0"><input type="checkbox" checked=${picked.has(s.id)} onChange=${() => toggle(s.id)} aria-label=${`Chọn ${s.name}`}/>${s.name} <span class="muted">${s.id}</span></label>`)}</div></div>`}
+    <div><b class="small">Bố cục</b>
+      <${Radio} v="page" cur=${layout} set=${setLayout}><b>Mỗi chi nhánh một trang A4</b><div class="small muted">Mã to, tên chi nhánh in lớn, để dán ở cổng vào</div><//>
+      <${Radio} v="grid" cur=${layout} set=${setLayout}><b>6 mã mỗi trang (2 × 3)</b><div class="small muted">In một lượt, viền nét đứt để cắt rời</div><//></div>
+    <div class="small muted">${list.length ? `File PDF có ${pages} trang cho ${list.length} chi nhánh.` : 'Chưa có chi nhánh nào để xuất.'}</div>
+    <button class="btn primary" disabled=${busy || !list.length} onClick=${go1}>${busy ? html`<${Spinner} sm/>` : html`<${Icon} name="download"/>Tạo file PDF`}</button>
+    <button class="btn line" onClick=${onClose}>Hủy</button></div><//>`;
+}
+
 function GateQr({ s, onClose }) {
   const url = `${location.origin}/c/?s=${s.id}`;
+  const [busy, run] = useBusy();
   return html`<${Sheet} center onClose=${onClose}>
     <h2>Mã QR dán ở cổng vào</h2>
     <p class="muted">Khách quét mã này bằng camera điện thoại để mở Scan & Go đúng chi nhánh <b>${s.name}</b>.</p>
     <div class="qrbox qrbig"><${QR} text=${url} label=${`Mã QR vào chi nhánh ${s.name}`}/><div class="code">${s.id}</div></div>
     <div class="field"><label>Đường dẫn</label><input class="input" readonly value=${url} onFocus=${(e) => e.target.select()} aria-label="Đường dẫn chi nhánh"/></div>
     <div class="grid2"><button class="btn line" onClick=${() => copyText(url)}><${Icon} name="copy"/>Sao chép link</button><button class="btn primary" onClick=${() => window.print()}><${Icon} name="doc"/>In</button></div>
+    <button class="btn line" disabled=${busy} onClick=${() => run(() => downloadQrPdf([s.id], 'page'), 'Đã tạo file PDF')}>${busy ? html`<${Spinner} sm/>` : html`<${Icon} name="download"/>Tải PDF`}</button>
     <button class="btn txt" onClick=${onClose}>Đóng</button>
     <div class="print-only"><h1>${s.name}</h1><${QR} text=${url} label="Mã QR"/><p>Quét mã để mua sắm tự phục vụ · ${s.id}</p></div>
   <//>`;
@@ -117,6 +162,7 @@ export function Stores({ me, reloadStores, setStoreId }) {
   const [busyKey, setBusyKey] = useState('');
   const [msg, setMsg] = useState(null); // { code, message, store }
   const [qr, setQr] = useState(null);
+  const [qrExport, setQrExport] = useState(false);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [compact, setCompactRaw] = useState(() => { try { return localStorage.getItem('brg_a_compact') !== '0'; } catch { return true; } }); // mặc định thu gọn
@@ -151,6 +197,7 @@ export function Stores({ me, reloadStores, setStoreId }) {
   };
   return html`<div class="stack-lg">
     <${PageHead} title="Chi nhánh & tính năng" sub=${chain ? 'Bật hoặc tắt Scan & Checkout, cách thu tiền, bảo vệ cổng ra và từng cách thanh toán cho từng chi nhánh. Thay đổi có hiệu lực ngay.' : 'Cấu hình hiện tại của chi nhánh. Chỉ quản trị chuỗi mới được thay đổi.'}>
+      <button class="btn sm line" id="btn-qr-export" onClick=${() => setQrExport(true)}><${Icon} name="qr" size=${18}/>Xuất PDF mã QR</button>
       ${chain && html`<button class="btn sm line" onClick=${() => setImporting(true)}>Nhập file</button>
       <button class="btn sm line" onClick=${() => file('/stores/export')}>Xuất file</button>
       <button class="btn sm line" onClick=${() => file('/stores/template')}>Tải file mẫu</button>
@@ -195,6 +242,7 @@ export function Stores({ me, reloadStores, setStoreId }) {
       <ul class="bullets"><li>Không còn mã QR ra cổng và không kiểm tra ngẫu nhiên.</li><li>Thu tiền xong, khách ra luôn.</li><li>Khách đã thanh toán mà chưa ra cổng được coi như đã ra.</li></ul>
       <p class="small muted">Bật lại sau này sẽ chỉ áp dụng cho các giao dịch mới.</p><//>`}
     ${qr && html`<${GateQr} s=${qr} onClose=${() => setQr(null)}/>`}
+    ${qrExport && st.data && html`<${QrExport} stores=${st.data.stores} filtered=${st.data.stores.filter(match)} onClose=${() => setQrExport(false)}/>`}
     ${adding && html`<${AddStore} onClose=${() => setAdding(false)} onDone=${refresh}/>`}
     ${importing && html`<${ImportStores} onClose=${() => setImporting(false)} onDone=${refresh}/>`}
   </div>`;
@@ -221,9 +269,9 @@ function PosCard({ d, reload }) {
           <td><div class="row"><input class="input sm" maxlength="40" value=${code} placeholder="Chưa nhập" aria-label=${`Mã điểm ${s.name}`} onInput=${(e) => setCodes({ ...codes, [s.id]: e.target.value })}/>
             <button class="btn sm line" disabled=${busy || code.trim() === (s.posCode || '')} onClick=${() => saveCode(s)}>Lưu</button></div></td>
           <td>${s.lastSync ? fmt.when(s.lastSync) : 'Chưa đồng bộ'}</td>
-          <td>${s.lagMinutes == null ? '–' : s.stale ? html`<${Pill} tone="warn">Chậm ${s.lagMinutes} phút<//>` : `${s.lagMinutes} phút`}</td>
-          <td><div class="row"><input class="input sm num-in" type="number" min="1" max="1440" value=${v} aria-label=${`Ngưỡng cảnh báo ${s.name}`} onInput=${(e) => setVals({ ...vals, [s.id]: e.target.value })}/>
-            <button class="btn sm line" disabled=${busy || Number(v) === s.staleLimit} onClick=${() => saveLimit(s)}>Lưu</button></div></td>
+          <td>${s.basket ? html`<span class="muted">Không áp dụng</span>` : s.lagMinutes == null ? '–' : s.stale ? html`<${Pill} tone="warn">Chậm ${s.lagMinutes} phút<//>` : `${s.lagMinutes} phút`}</td>
+          <td>${s.basket ? html`<span class="muted small">Không áp dụng (giỏ QR)</span>` : html`<div class="row"><input class="input sm num-in" type="number" min="1" max="1440" value=${v} aria-label=${`Ngưỡng cảnh báo ${s.name}`} onInput=${(e) => setVals({ ...vals, [s.id]: e.target.value })}/>
+            <button class="btn sm line" disabled=${busy || Number(v) === s.staleLimit} onClick=${() => saveLimit(s)}>Lưu</button></div>`}</td>
           <td class="r">${s.unknownBarcodes}</td>
           <td><button class="btn sm soft" disabled=${busy} onClick=${() => sync(s.id)} aria-label=${`Đồng bộ ngay ${s.name}`}>Đồng bộ ngay</button></td></tr>`;
       })}</tbody></table></div></div>`;
