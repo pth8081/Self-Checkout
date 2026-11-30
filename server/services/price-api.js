@@ -108,6 +108,7 @@ export async function ensurePrice(ctx, storeId, variants, fetchImpl) {
         const r2 = await callPriceApi(db, store.pos_code, v, fetchImpl, 'maHang');
         r = r2.status === 'ok' ? r2 : { status: 'notfound' }; // API không hỗ trợ maHang (lỗi 4xx/5xx ở lần thử phụ) thì vẫn coi là không tìm thấy, không báo lỗi hệ thống giá
       }
+      if (r.status === 'ok' || r.status === 'notfound') ctx.priceOkAt = nowIso(); // API trả lời (có giá hoặc báo không có mã) nghĩa là API đang hoạt động
       if (r.status === 'ok') { save(db, storeId, r.row); return 'fetched'; }
       last = r;
       if (r.status === 'error') break; // lỗi hệ thống: không thử biến thể khác
@@ -135,6 +136,15 @@ export async function prefetchPrices(ctx, session, ops, normalize, fetchImpl) {
     await Promise.all(list.slice(i, i + 5).map(async ([code, variants]) => { out.set(code, await ensurePrice(ctx, session.store_id, variants, fetchImpl)); }));
   }
   return out;
+}
+
+/** Trạng thái tra giá cho trang Tổng quan: chưa bật thì trả { enabled: false }. Lỗi chỉ báo khi lần lỗi gần nhất mới hơn lần thành công gần nhất và trong vòng 60 phút. (Lưu trong bộ nhớ, mất khi máy chủ khởi động lại.) */
+export function priceStatus(ctx) {
+  if (!priceConfig(ctx.db).enabled) return { enabled: false };
+  const err = ctx.priceError || null; const okAt = ctx.priceOkAt || null;
+  const errRecent = !!err && (!okAt || err.at > okAt) && Date.now() - Date.parse(err.at) < 60 * 60_000;
+  return { enabled: true, okAt, okMinutesAgo: okAt ? Math.max(0, Math.round((Date.now() - Date.parse(okAt)) / 60000)) : null,
+    error: errRecent ? { at: err.at, code: err.code, message: err.message } : null };
 }
 
 export const clearPriceMemory = () => { negative.clear(); inflight.clear(); };
