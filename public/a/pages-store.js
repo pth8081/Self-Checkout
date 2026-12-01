@@ -88,7 +88,7 @@ function ReleaseDialog({ order, onClose, onDone }) {
     const r = await run(async () => { try { await api.post(`/pos/orders/${encodeURIComponent(order.transactionId)}/release`, { reason: reason.trim() }); } catch (x) { setErr(x.message); throw x; } }, 'Đã nhả giỏ hàng');
     if (r) { onDone(); onClose(); }
   };
-  return html`<${Confirm} title=${`Nhả giỏ ${order.code}?`} text="Giỏ hàng quay lại trạng thái chờ thu để thu bằng cách khác. Nếu sau đó Dsmart POS vẫn báo đã thanh toán đơn này thì BRG sẽ từ chối và bạn phải đối soát tay với Dsmart POS." ok="Nhả giỏ" cancel="Giữ nguyên" danger busy=${busy} onOk=${ok} onCancel=${onClose}>
+  return html`<${Confirm} title=${`Nhả giỏ ${order.code}?`} text="Giỏ hàng quay lại trạng thái chờ thu để thu bằng cách khác. Nếu sau đó Dsmart POS vẫn báo đã thanh toán đơn này thì BRG vẫn ghi nhận vì tiền đã thu thật, và đánh dấu để bạn đối soát với Dsmart POS." ok="Nhả giỏ" cancel="Giữ nguyên" danger busy=${busy} onOk=${ok} onCancel=${onClose}>
     <${Field} label="Lý do (bắt buộc)" error=${err}><textarea class=${`input ${err ? 'err' : ''}`} value=${reason} onInput=${(e) => setReason(e.target.value)} aria-label="Lý do nhả giỏ" placeholder="Ví dụ: Dsmart POS bị sập, khách thanh toán lại ở quầy" autofocus></textarea><//><//>`;
 }
 
