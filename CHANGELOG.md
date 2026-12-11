@@ -2,6 +2,30 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 6.0 (2026-12-11)
+
+- Đổi màu tài liệu API Dsmart POS sang xanh nhạt
+
+## 5.9 (2026-12-01)
+
+- Viết lại tài liệu nghiệp vụ theo mẫu Tổng hợp tích hợp; sửa chữ hộp thoại Nhả giỏ
+
+## 5.8 (2026-12-01)
+
+- Viết lại tài liệu nghiệp vụ Dsmart POS theo hướng nghiệp vụ, bỏ chi tiết API
+
+## 5.7 (2026-12-01)
+
+- Tài liệu API đối tác: ghi rõ API để Dsmart POS gửi và cập nhật link hóa đơn
+
+## 5.6 (2026-12-01)
+
+- Tài liệu API đối tác: link hóa đơn do Dsmart POS tạo và gửi sang, BRG không tự tra cứu
+
+## 5.5 (2026-12-01)
+
+- Tài liệu API gửi đối tác bản 1.5: yêu cầu link hóa đơn gắn đúng bill để khách tự khai báo
+
 ## 5.4 (2026-11-30)
 
 - Xuất PDF mã QR chi nhánh (2 bố cục), thay cảnh báo đồng bộ POS chậm bằng trạng thái tra giá
