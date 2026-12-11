@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 6.0 (2026-12-11)
+
+- Đổi màu tài liệu API Dsmart POS sang xanh nhạt
+
 ## 5.9 (2026-12-01)
 
 - Viết lại tài liệu nghiệp vụ theo mẫu Tổng hợp tích hợp; sửa chữ hộp thoại Nhả giỏ
