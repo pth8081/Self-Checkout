@@ -201,7 +201,7 @@ Script này: sao lưu CSDL (SQLite), `git pull --ff-only`, `npm ci --omit=dev` (
 - **Từ bản 6.2** app lấy giá khuyến mại theo tài liệu API giá 1.4 (`giaApDung`). Giá cũ còn được giữ khoảng 5 phút sau khi cập nhật (theo thời gian giữ giá ở trang Tích hợp); giỏ đang mở giữ giá cũ cho tới khi quét lại mặt hàng. Kiểm tra bằng cách mở giỏ mới và quét một mặt hàng đang khuyến mại.
 - **Từ bản 6.2** khi đang dùng API giá, danh mục nhập bằng CSV không còn ghi đè giá; từ bản 6.3 nút "Đồng bộ" ở trang Tích hợp báo "Không cần đồng bộ".
 - **Cấu trúc CSDL:** khi khởi động, ứng dụng tự tạo bảng còn thiếu và tự **thêm cột mới** vào bảng đang có (không xóa hay đổi dữ liệu cũ). Vẫn luôn sao lưu trước khi cập nhật (script đã làm).
-- **Quay lại bản cũ** (muốn cập nhật tiếp về sau thì chạy `git checkout main` trước): `git checkout <bản-cũ>`, `npm ci --omit=dev`, `npm run build:sw`, `pm2 restart brg-self-checkout`. Nếu bản mới đã đổi cấu trúc CSDL thì khôi phục thêm bản sao lưu (mục 6).
+- **Quay lại bản cũ** (muốn cập nhật tiếp về sau thì chạy `git checkout -- public/a/sw.js public/c/sw.js public/s/sw.js` rồi `git checkout main` trước): `git checkout <bản-cũ>`, `npm ci --omit=dev`, `npm run build:sw`, `pm2 restart brg-self-checkout`. Nếu bản mới đã đổi cấu trúc CSDL thì khôi phục thêm bản sao lưu (mục 6).
 
 ## 6. Sao lưu và khôi phục
 

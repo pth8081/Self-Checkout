@@ -25,7 +25,7 @@ else
   npm run backup
 fi
 echo "2/5 Lấy mã mới"
-git symbolic-ref -q HEAD >/dev/null || { echo "DỪNG: mã nguồn đang ở một bản cố định, không ở nhánh nào (thường do vừa quay lại bản cũ). Chạy: git checkout main, rồi chạy lại script."; exit 1; }
+git symbolic-ref -q HEAD >/dev/null || { echo "DỪNG: mã nguồn đang ở một bản cố định, không ở nhánh nào (thường do vừa quay lại bản cũ). Chạy: git checkout -- public/a/sw.js public/c/sw.js public/s/sw.js && git checkout main, rồi chạy lại script."; exit 1; }
 MARK_=node_modules/.brg-lock # danh sách thư viện của lần cài gần nhất (phòng khi có người tự git pull trước đó)
 LOCK_=$(cat "$MARK_" 2>/dev/null || git hash-object package-lock.json)
 git checkout -- public/a/sw.js public/c/sw.js public/s/sw.js # file tự sinh ở bước 4 lần trước, để lại thì git pull bị chặn
