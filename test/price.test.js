@@ -200,3 +200,60 @@ test('đối tác trả đủ maHang, maVach, dsMaVach: quét mã hàng, mã v�
   assert.equal(v.items.length, 1); assert.equal(v.items[0].qty, 3);
   await app.close();
 });
+
+test('API giá 1.4: lấy giaApDung; coKhuyenMai là số 1/0; thiếu giaApDung thì tự chọn theo coKhuyenMai', async () => {
+  const row = (maVach, x) => ({ maHang: `SKU${maVach}`, tenHang: `Hàng ${maVach}`, maVach, dsMaVach: [maVach], giaThuong: 79000, giaKhuyenMai: null, capNhatLuc: '2026-12-10T00:00:00Z', ...x });
+  const cases = [
+    ['8934563138165', { giaKhuyenMai: 73500, coKhuyenMai: 1, giaApDung: 73500 }, 73500, 79000], // đúng mẫu tài liệu 1.4
+    ['8934696001589', { coKhuyenMai: 0, giaApDung: 79000 }, 79000, null],
+    ['8934851503897', { giaKhuyenMai: 73500, coKhuyenMai: 1 }, 73500, 79000], // thiếu giaApDung
+    ['8934851503903', { giaKhuyenMai: 73500, coKhuyenMai: 0 }, 79000, null], // khuyến mại không hiệu lực
+    ['8934696001596', { giaKhuyenMai: 73500, coKhuyenMai: 1, giaApDung: 0 }, 73500, 79000], // giaApDung không hợp lệ thì bỏ qua
+  ];
+  const { app, p, sid } = await setup(Object.fromEntries(cases.map(([c, x]) => [c, row(c, x)])));
+  for (const [code, , price, listPrice] of cases) {
+    const it = (await scan(app, sid, code)).body.results[0];
+    assert.equal(it.ok, true, JSON.stringify(it));
+    assert.deepEqual([it.item.price, it.item.listPrice], [price, listPrice], code);
+  }
+  await app.close(); await p.close();
+});
+
+test('bật API giá: danh mục nhập sẵn không ghi đè giá khuyến mại (đồng bộ, bấm Thanh toán); quét lại thì cập nhật giá mới', async () => {
+  const row = { ...MILK, giaKhuyenMai: null, coKhuyenMai: 0, giaApDung: 24000 };
+  const { app, admin, p, sid } = await setup({ [MILK.maVach]: row });
+  const { db, pos: adapter } = app.ctx;
+  db.prepare(`INSERT INTO pos_products(store_id,sku,barcode,name,price,stock,unit,active,age_restricted,promo_min_qty,promo_off,updated_at) VALUES('Q7',?,?,?,24000,10,'',1,0,0,0,'2026-12-01')`).run(MILK.maHang, MILK.maVach, MILK.tenHang);
+  assert.equal((await scan(app, sid, MILK.maVach)).body.results[0].item.price, 24000);
+  // khuyến mại bắt đầu, giá đã lưu hết hạn: quét lại thì cả dòng theo giá mới
+  Object.assign(row, { giaKhuyenMai: 21500, coKhuyenMai: 1, giaApDung: 21500 });
+  db.prepare('UPDATE product_cache SET synced_at = ?').run(new Date(Date.now() - 10 * 60_000).toISOString());
+  const it = (await scan(app, sid, MILK.maVach)).body.results[0].item;
+  assert.deepEqual([it.price, it.listPrice, it.qty, it.lineTotal], [21500, 24000, 2, 43000]);
+  adapter.sync('Q7');
+  assert.equal(db.prepare('SELECT price FROM product_cache WHERE store_id = ? AND sku = ?').get('Q7', MILK.maHang).price, 21500);
+  const key = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS' } })).body.key;
+  const tx = (await call(app, 'POST', `/api/c/sessions/${sid}/basket`, { body: { ref: 'Q7-PROMO2345' } })).body.transaction;
+  assert.equal(tx.total, 43000);
+  const g = await pos(app, key, 'GET', '/baskets/Q7-PROMO2345?pointCode=SP-Q7');
+  assert.equal(g.body.items[0].unitPrice, 21500);
+  await app.close(); await p.close();
+});
+
+test('cùng mã vạch nhưng danh mục cũ có sku khác: vẫn lấy giá vừa tra từ API; tắt API giá thì không còn nhãn khuyến mại cũ', async () => {
+  const { app, admin, p, sid } = await setup({ [MILK.maVach]: { ...MILK, coKhuyenMai: 1, giaApDung: 21500 } });
+  const { db, pos: adapter } = app.ctx;
+  const old = new Date(Date.now() - 3600_000).toISOString();
+  db.prepare(`INSERT INTO product_cache(store_id,sku,barcode,name,price,stock,unit,active,age_restricted,promo_min_qty,promo_off,synced_at) VALUES('Q7','CU-01',?,'Sữa cũ',24000,10,'',1,0,0,0,?)`).run(MILK.maVach, old);
+  for (let i = 0; i < 2; i++) {
+    const it = (await scan(app, sid, MILK.maVach)).body.results[0].item;
+    assert.deepEqual([it.sku, it.price, it.listPrice], [MILK.maHang, 21500, 24000]);
+  }
+  assert.equal(p.calls.length, 1); // lần hai dùng giá vừa lưu
+  assert.equal((await call(app, 'PUT', '/api/a/integrations/price-api', { token: admin, body: { enabled: false } })).status, 200);
+  db.prepare(`INSERT INTO pos_products(store_id,sku,barcode,name,price,stock,unit,active,age_restricted,promo_min_qty,promo_off,updated_at) VALUES('Q7',?,?,?,20000,10,'',1,0,0,0,'2026-12-01')`).run(MILK.maHang, MILK.maVach, MILK.tenHang);
+  adapter.sync('Q7');
+  const off = (await scan(app, sid, MILK.maVach)).body.results[0].item;
+  assert.deepEqual([off.price, off.listPrice], [20000, null]);
+  await app.close(); await p.close();
+});
