@@ -36,10 +36,10 @@ g --> h
 ## Các bước
 
 1. **Tạo khóa API** (Tích hợp, thẻ "Dsmart POS gọi vào BRG", **Tạo khóa**): đặt tên theo phần mềm Dsmart POS, chọn **một chi nhánh** (khóa chỉ dùng cho chi nhánh đó) hoặc **tất cả**. Khóa **chỉ hiện một lần**: chép ngay và gửi cho nhà cung cấp Dsmart POS qua kênh an toàn. Khóa có giá trị như mật khẩu vì Dsmart POS dùng nó để xác nhận thanh toán.
-2. **Gửi nhà cung cấp Dsmart POS:** tài liệu API (`docs/api-pos.md`), **địa chỉ API** (hiện sẵn trong thẻ, dạng `https://scan.hcrc.vn/api/pos/v1`), và khóa.
+2. **Gửi nhà cung cấp Dsmart POS:** tài liệu API (`docs/brg-api-dsmart-pos.docx`), **địa chỉ API** (hiện sẵn trong thẻ, dạng `https://scan.hcrc.vn/api/pos/v1`), và khóa.
 3. **Thử trên bản thử** (không thử trên máy chủ đang bán hàng thật):
    - (Chỉ có ở bản thử, không có khi chạy thật.) Trong khối **Công cụ thử nghiệm**, dùng **Giả lập Dsmart POS** để đóng vai Dsmart POS: dán mã giỏ, nhận giỏ, báo thanh toán, báo hủy. Nhờ đó xem trước khách và quản trị sẽ thấy gì.
-   - Nhà cung cấp Dsmart POS thử bằng Dsmart POS thật, đối chiếu kết quả với Giả lập. Các tình huống cần thử: giá khác tạm tính, thanh toán bằng QR, tiền mặt, thẻ, hủy trước và sau khi thanh toán, gọi lại cùng mã đơn, mất mạng giữa chừng, hóa đơn công ty.
+   - Nhà cung cấp Dsmart POS thử bằng Dsmart POS thật, đối chiếu kết quả với Giả lập. Các tình huống cần thử: giá khác tạm tính, thanh toán bằng QR, tiền mặt, thẻ, khách lấy thêm hoặc bớt hàng, mặt hàng "Chưa có giá", gọi lại cùng mã đơn, mất mạng giữa chừng.
 4. **Chuyển chi nhánh sang "Qua Dsmart POS"** (Chi nhánh và tính năng, cột "Thu tiền"). Điều kiện: đã có khóa API dùng được, và **không còn giỏ chờ thu** ở chi nhánh. Nên làm ngoài giờ bán hàng đông.
 5. **Thí điểm một quầy**, theo dõi trang **Đơn Dsmart POS** và so với báo cáo bán hàng của Dsmart POS mỗi ngày trước khi mở rộng.
 
@@ -48,7 +48,8 @@ g --> h
 Trang **Đơn Dsmart POS** (mỗi chi nhánh) hiện từng đơn và trạng thái. Chú ý:
 
 - **Lệch tiền:** số Dsmart POS khác tạm tính của BRG. Thường do khuyến mãi theo hóa đơn hoặc làm tròn; lệch lớn hoặc lặp lại thì báo nhà cung cấp Dsmart POS.
-- **Chờ lâu:** Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo kết quả. Hỏi thu ngân; nếu Dsmart POS sập thì bấm **Nhả giỏ** (ghi lý do) để khách không bị kẹt.
+- Với giỏ QR, Dsmart POS chỉ lấy giỏ rồi báo thanh toán, nên BRG không biết giỏ đang ở quầy: không có cảnh báo "Chờ lâu" và không cần **Nhả giỏ**. Khách chưa trả tiền thì bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới, hoặc chờ mã hết hạn. Khách đã trả tiền thì không thu lại, chờ Dsmart POS báo lại.
+- **Chờ lâu** (chỉ ở luồng Dsmart POS nhận giỏ qua API): Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo kết quả. Hỏi thu ngân; nếu Dsmart POS sập thì bấm **Nhả giỏ** (ghi lý do) để khách không bị kẹt.
 - **Đã hủy sau khi khách ra:** xác minh với Dsmart POS.
 - Thẻ "Dsmart POS gọi vào BRG" ở mục Tích hợp hiện thống kê 24 giờ và lần dùng gần nhất của từng khóa. Khóa lâu không dùng ở chi nhánh đang chạy là dấu hiệu Dsmart POS không gọi được.
 
@@ -62,9 +63,11 @@ Trang **Đơn Dsmart POS** (mỗi chi nhánh) hiện từng đơn và trạng th
 
 | Tình huống | Việc cần làm |
 |-----------|--------------|
-| Dsmart POS nhận giỏ, không báo kết quả, khách chờ | Quản lý **Nhả giỏ** ở Đơn Dsmart POS (ghi lý do) |
+| Giỏ QR: đã quét mã nhưng Dsmart POS gặp sự cố, khách **chưa trả tiền** | Khách bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới |
+| Giỏ QR: khách **đã trả tiền** nhưng BRG chưa nhận báo thanh toán | Không thu lại, không lấy mã mới. Dsmart POS báo lại sau, BRG vẫn ghi nhận kể cả khi mã đã hết hạn |
+| Luồng nhận giỏ qua API: Dsmart POS nhận giỏ, không báo kết quả, khách chờ | Quản lý **Nhả giỏ** ở Đơn Dsmart POS (ghi lý do) |
 | Dsmart POS ngừng hoạt động lâu | Chuyển chi nhánh về **Tự thu trong BRG** (Chi nhánh và tính năng). Cần hết giỏ chờ thu: xử lý hoặc nhả các giỏ còn lại trước. Thu ngân dùng app nhân viên của BRG như quy trình thủ công. Khi Dsmart POS ổn, chuyển lại |
-| Dsmart POS báo thanh toán cho đơn đã bị nhả giỏ | BRG từ chối. Đối soát tay: kiểm tra khách đã nhận hàng chưa, xử lý với thu ngân và Dsmart POS |
+| Dsmart POS báo thanh toán cho đơn đã bị nhả giỏ | Giỏ QR: BRG vẫn ghi nhận và đánh dấu để đối soát. Luồng nhận giỏ qua API: BRG từ chối, đối soát tay: kiểm tra khách đã nhận hàng chưa, xử lý với thu ngân và Dsmart POS |
 | Nhà cung cấp Dsmart POS đổi hệ thống | Tạo khóa mới, thử lại bằng Giả lập Dsmart POS trước khi bật |
 
 > **Lưu ý:** Ở chế độ Dsmart POS, BRG tin thông báo của Dsmart POS có khóa hợp lệ. Vì vậy **đối soát mỗi ngày giữa đơn BRG và báo cáo Dsmart POS** và bảo mật khóa API là hai việc kiểm soát quan trọng nhất.
@@ -74,7 +77,7 @@ Trang **Đơn Dsmart POS** (mỗi chi nhánh) hiện từng đơn và trạng th
 - [ ] Nhà cung cấp Dsmart POS đã thử đủ tình huống ở bản thử và được xác nhận
 - [ ] Khóa API riêng cho chi nhánh, đã gửi qua kênh an toàn, không nằm trong ứng dụng ở thiết bị người dùng
 - [ ] Máy chủ BRG dùng HTTPS hợp lệ (Dsmart POS gọi qua Internet)
-- [ ] Quản lý chi nhánh biết cách **Nhả giỏ** và biết số liên hệ của nhà cung cấp Dsmart POS
+- [ ] Quản lý chi nhánh biết cách xử lý khi Dsmart POS gặp sự cố (bảng trên) và biết số liên hệ của nhà cung cấp Dsmart POS
 - [ ] Đã quyết cách đối soát hằng ngày giữa BRG và Dsmart POS và người phụ trách
 - [ ] Đã quyết các mục "Điểm cần chốt" mức cao về Dsmart POS (đơn bị bỏ quên, đối soát, lệch tiền)
 

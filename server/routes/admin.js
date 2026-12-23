@@ -554,6 +554,8 @@ export default async function adminRoutes(app) {
     s.post('/integrations/pos/sync', async (req) => {
       chainOnly(req);
       const id = req.body?.storeId ? String(req.body.storeId).toUpperCase() : null;
+      // Đang dùng API giá thì không đồng bộ danh mục (giá tra theo từng lần quét): báo rõ là đã bỏ qua
+      if (priceConfig(db).enabled) return { results: [], skipped: 'price_api' };
       const r = id ? [ctx.pos.sync(id)] : ctx.pos.syncAll();
       audit(db, { actorType: 'admin', actorId: req.user.id, action: 'pos.sync', data: { storeId: id } });
       return { results: r };

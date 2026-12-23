@@ -98,5 +98,5 @@ Mọi sự kiện quan trọng được ghi **không sửa xóa**: tạo và kh�
 | Camera không chạy | Trang không dùng HTTPS | Kiểm tra chứng chỉ HTTPS của máy chủ |
 | Nhân viên không đăng nhập được | Sai PIN nhiều lần (khóa 15 phút) hoặc tài khoản bị khóa | Quản lý mở khóa, đặt lại PIN |
 | Dsmart POS báo lỗi 401 khi gọi BRG | Khóa API sai, đã thu hồi hoặc hết hạn sử dụng | Tạo khóa mới, gửi lại cho nhà cung cấp Dsmart POS, thu hồi khóa cũ |
-| Khách kẹt ở màn "đã vào máy tính tiền" | Dsmart POS nhận giỏ rồi không báo kết quả | Đơn Dsmart POS, **Nhả giỏ** kèm lý do |
+| Khách kẹt ở màn "đã vào máy tính tiền" (luồng nhận giỏ qua API, không phải giỏ QR) | Dsmart POS nhận giỏ rồi không báo kết quả | Đơn Dsmart POS, **Nhả giỏ** kèm lý do |
 | Nhiều đơn lệch tiền | Khuyến mãi theo hóa đơn của Dsmart POS hoặc giá hai bên lệch | Kiểm tra đồng bộ giá, hỏi nhà cung cấp Dsmart POS về quy tắc khuyến mãi |

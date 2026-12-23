@@ -35,7 +35,7 @@ Danh sách này gom các chỗ **quy trình chưa có quy định chính thức*
 | # | Chủ đề | Hiện tại | Đề xuất | Mức |
 |---|--------|----------|---------|-----|
 | 16 | **Dsmart POS báo thanh toán là tự xác nhận** (không còn người xác nhận trong BRG) | BRG tin báo của Dsmart POS có khóa API hợp lệ | Chốt kiểm soát khóa API (ai giữ, đổi định kỳ), đối soát BRG với Dsmart POS **mỗi ngày**, cảnh báo đơn lệch | Cao |
-| 17 | **Đơn Dsmart POS bị bỏ quên** (Dsmart POS nhận giỏ rồi không thanh toán, không hủy) | Giỏ giữ nguyên, khách không sửa được; quản lý phải **Nhả giỏ** thủ công | Tự nhả giỏ sau một thời gian (ví dụ 15 đến 30 phút) và quy định Dsmart POS gọi hủy khi hủy đơn treo | Cao |
+| 17 | **Đơn Dsmart POS bị bỏ quên** (Dsmart POS nhận giỏ rồi không thanh toán, không hủy) | Giỏ QR: mã tự hết hạn sau 30 phút, khách vẫn sửa được giỏ bằng "Tiếp tục mua sắm". Luồng nhận giỏ qua API: quản lý **Nhả giỏ** thủ công | Thời gian hết hạn 30 phút đã phù hợp chưa (chỉnh được theo chuỗi và cửa hàng) | Thấp |
 | 18 | **Kiểm soát thất thoát khi không có bảo vệ** | Không có kiểm tra ngẫu nhiên, khách ra luôn | Biện pháp bù (camera, kiểm đếm tồn kho, nhân viên xem giỏ giá trị cao). Cân nhắc kiểm tra ngẫu nhiên **tại quầy** cho chi nhánh này | Cao |
 | 19 | **Tiền mặt và ca ở chế độ Dsmart POS** | Két và ca do Dsmart POS đối soát; các màn đối soát tiền mặt trong BRG không dùng | Chốt BRG chỉ đối chiếu theo đơn, hay bỏ hẳn phần ca thu ngân ở chi nhánh dùng Dsmart POS | Trung bình |
 | 20 | **Số tiền Dsmart POS khác BRG** | Chấp nhận số Dsmart POS, đánh dấu lệch | Ngưỡng lệch cần quản lý duyệt, quy định xử lý khi lệch lặp lại | Trung bình |
