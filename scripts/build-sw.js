@@ -15,7 +15,7 @@ for (const app of ['c', 's', 'a']) {
     .filter((f) => !f.endsWith('sw.js') && !f.endsWith('.map') && !f.includes('/icons/icon-maskable'))
     .sort();
   const hash = crypto.createHash('sha1');
-  for (const f of files) hash.update(f).update(fs.readFileSync(f));
+  for (const f of files) hash.update(path.relative(pub, f).split(path.sep).join('/')).update(fs.readFileSync(f));
   const urls = files.map((f) => '/' + path.relative(pub, f).split(path.sep).join('/'));
   const shell = `/${app}/`;
   const src = `// Tạo tự động bởi scripts/build-sw.js, không sửa tay.

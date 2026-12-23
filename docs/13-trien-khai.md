@@ -174,7 +174,21 @@ cd /opt/brg-self-checkout
 bash deploy/update.sh
 ```
 
-Script này: sao lưu CSDL, `git pull --ff-only`, `npm ci --omit=dev`, tạo lại service worker (`npm run build:sw`), khởi động lại bằng PM2, kiểm tra `/api/health`.
+Máy chủ dùng **SQL Server**: tự sao lưu bằng `BACKUP DATABASE` trước, rồi chạy `bash deploy/update.sh --da-sao-luu` (lệnh sao lưu có sẵn chỉ dành cho SQLite).
+
+**Lần đầu nâng cấp từ bản 6.3 trở xuống**, `update.sh` trên máy chủ còn là bản cũ nên chạy tay một lần (từ lần sau dùng script):
+
+```bash
+cd /opt/brg-self-checkout
+npm run backup                 # SQLite; SQL Server thì BACKUP DATABASE
+git checkout -- public/a/sw.js public/c/sw.js public/s/sw.js   # bỏ file tự sinh, nếu không git pull bị chặn
+git pull --ff-only
+npm run build:sw               # đang ở bản 5.3 thì không cần npm ci; từ bản cũ hơn thì chạy npm ci --omit=dev trước
+pm2 restart brg-self-checkout --update-env
+curl http://127.0.0.1:3000/api/health    # phải thấy "version":"6.4" và "uptime" chỉ vài giây (uptime lớn là tiến trình cũ chưa khởi động lại)
+```
+
+Script này: sao lưu CSDL (SQLite), `git pull --ff-only`, `npm ci --omit=dev` (chỉ khi danh sách thư viện đổi, vì lệnh này cần Internet hoặc kho npm nội bộ), tạo lại service worker (`npm run build:sw`), khởi động lại bằng PM2, kiểm tra `/api/health` và báo lỗi nếu máy chủ chưa chạy đúng bản vừa lấy.
 
 - Khi khởi động lại, ứng dụng **tắt gọn**: ngừng nhận yêu cầu mới, chờ yêu cầu đang chạy xong rồi thoát (tối đa 8 giây), PM2 bật lại ngay. Gián đoạn khoảng 1 đến 2 giây. Khách đang quét không mất giỏ (giỏ lưu trên điện thoại và gửi lại được); nhân viên thao tác lại nếu đúng lúc đó gặp lỗi mạng.
 - Nên cập nhật ngoài giờ bán hàng đông.
@@ -183,8 +197,11 @@ Script này: sao lưu CSDL, `git pull --ff-only`, `npm ci --omit=dev`, tạo l�
 - **Từ bản 4.0** có thêm ràng buộc duy nhất cho mã đơn Dsmart POS trong từng cửa hàng; nếu dữ liệu cũ đã trùng mã, lúc khởi động có cảnh báo trong nhật ký và hệ thống vẫn chạy bình thường (xem `CHANGELOG.md`).
 - **Từ bản 4.9** thời gian chờ thanh toán, hạn giữ, hạn không thao tác và giới hạn quét chỉnh được ở trang quản trị "Giỏ hàng: thời gian & giới hạn"; các biến `.env` tương ứng chỉ còn là mặc định.
 - **Từ bản 5.1** khóa API của Dsmart POS luân chuyển được ở mục Tích hợp (khóa cũ dùng tiếp trong thời gian chuyển tiếp). Hai cột mới của bảng khóa được thêm tự động khi khởi động.
+- **Từ bản 5.3 lên 6.4** không có thư viện mới, không đổi cấu trúc CSDL và không có biến `.env` mới: chỉ lấy mã mới, tạo lại bộ nhớ đệm giao diện rồi khởi động lại. **Không triển khai các bản 5.4 đến 6.3**: máy chủ cài bằng `npm ci --omit=dev` không khởi động được; dùng 6.4 trở lên.
+- **Từ bản 6.2** app lấy giá khuyến mại theo tài liệu API giá 1.4 (`giaApDung`). Giá cũ còn được giữ khoảng 5 phút sau khi cập nhật (theo thời gian giữ giá ở trang Tích hợp); giỏ đang mở giữ giá cũ cho tới khi quét lại mặt hàng. Kiểm tra bằng cách mở giỏ mới và quét một mặt hàng đang khuyến mại.
+- **Từ bản 6.2** khi đang dùng API giá, danh mục nhập bằng CSV không còn ghi đè giá; từ bản 6.3 nút "Đồng bộ" ở trang Tích hợp báo "Không cần đồng bộ".
 - **Cấu trúc CSDL:** khi khởi động, ứng dụng tự tạo bảng còn thiếu và tự **thêm cột mới** vào bảng đang có (không xóa hay đổi dữ liệu cũ). Vẫn luôn sao lưu trước khi cập nhật (script đã làm).
-- **Quay lại bản cũ:** `git checkout <bản-cũ>`, `npm ci --omit=dev`, `npm run build:sw`, `pm2 restart brg-self-checkout`. Nếu bản mới đã đổi cấu trúc CSDL thì khôi phục thêm bản sao lưu (mục 6).
+- **Quay lại bản cũ** (muốn cập nhật tiếp về sau thì chạy `git checkout -- public/a/sw.js public/c/sw.js public/s/sw.js` rồi `git checkout main` trước): `git checkout <bản-cũ>`, `npm ci --omit=dev`, `npm run build:sw`, `pm2 restart brg-self-checkout`. Nếu bản mới đã đổi cấu trúc CSDL thì khôi phục thêm bản sao lưu (mục 6).
 
 ## 6. Sao lưu và khôi phục
 

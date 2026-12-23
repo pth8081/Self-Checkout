@@ -12,7 +12,6 @@ export function nextVersion(v) {
   return minor >= 9 ? `${major + 1}.0` : `${major}.${minor + 1}`;
 }
 
-export function appVersion() {
-  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
-  return String(pkg.version).replace(/\.0$/, '');
-}
+// Đọc một lần lúc khởi động: /api/health phải báo bản ĐANG CHẠY, không phải bản vừa lấy về mà chưa khởi động lại.
+const running = String(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version).replace(/\.0$/, '');
+export function appVersion() { return running; }
