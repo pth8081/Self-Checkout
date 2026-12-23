@@ -2,6 +2,14 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 6.2 (2026-12-23)
+
+- Sửa lỗi app chỉ hiện giá thường: lấy giá khuyến mại theo API giá 1.4 (giaApDung, coKhuyenMai là 1/0)
+
+## 6.1 (2026-12-17)
+
+- Viết lại tài liệu API và nghiệp vụ theo phản hồi Dsmart POS: chỉ 2 lệnh
+
 ## 6.0 (2026-12-11)
 
 - Đổi màu tài liệu API Dsmart POS sang xanh nhạt

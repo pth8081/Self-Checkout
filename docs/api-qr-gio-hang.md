@@ -16,10 +16,12 @@ Có **hai API bắt buộc**: (1) **lấy thông tin hàng hóa** sau khi quét 
 | **Lấy thông tin hàng hóa** (mã vạch, số lượng) | `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` | **Bắt buộc** | 2 |
 | Tạo đơn, tính giá và khuyến mãi, thu tiền, phát hành hóa đơn điện tử | Không gọi API (việc trên Dsmart POS) | Bắt buộc | 1 |
 | **Cập nhật thanh toán thành công** (kèm bill, link hóa đơn, link giao dịch) | `POST /api/pos/v1/baskets/{mã giỏ}/paid` | **Bắt buộc** | 4 |
-| Báo đơn đang tính ở quầy thay đổi | `POST .../update` | Nên có | 6.1b |
-| Gửi bổ sung link hóa đơn điện tử, link giao dịch | `POST .../invoice` | Khi hóa đơn phát hành chậm | 4 |
-| Hủy đơn (khách đổi ý, chưa thu tiền) | `POST .../cancelled` | Khi có hủy | 6.2 |
-| Hoàn trả một phần sau khi đã thanh toán | `POST .../refund` | Khi có hoàn trả | 6.3 |
+| Báo đơn đang tính ở quầy thay đổi | `POST .../update` | Không dùng (phụ lục) | 6.1b |
+| Gửi bổ sung link hóa đơn điện tử, link giao dịch | `POST .../invoice` | Không dùng (phụ lục) | 4 |
+| Hủy đơn (khách đổi ý, chưa thu tiền) | `POST .../cancelled` | Không dùng (phụ lục) | 6.2 |
+| Hoàn trả một phần sau khi đã thanh toán | `POST .../refund` | Không dùng (phụ lục) | 6.3 |
+
+> Từ phiên bản 6.1 Dsmart POS chỉ dùng hai lệnh đầu (lấy giỏ và báo thanh toán). Bốn lệnh còn lại BRG vẫn hỗ trợ sẵn, xem mục "Phạm vi tích hợp với Dsmart POS" ở cuối tài liệu.
 
 ## Hóa đơn điện tử và link giao dịch: do Dsmart POS gửi kèm
 
@@ -30,7 +32,7 @@ Có **hai API bắt buộc**: (1) **lấy thông tin hàng hóa** sau khi quét 
 
 BRG Scan & Checkout hiện cho khách hai nút **Xem hóa đơn điện tử** và **Xem chi tiết giao dịch** ở màn hình sau thanh toán, trên bill, trong email và trong bill PDF. BRG Scan & Checkout **không phát hành hóa đơn** và **không cần cấu hình link khai báo hóa đơn** nữa; khách không phải tự khai báo ở trang của nhà cung cấp.
 
-Nếu hóa đơn điện tử phát hành **chậm hơn** lúc thu tiền, Dsmart POS báo thanh toán trước (không kèm link), rồi gửi link bổ sung bằng lệnh `POST /api/pos/v1/baskets/{mã giỏ}/invoice` (mục 4). Link phải bắt đầu bằng `https://`.
+Nếu hóa đơn điện tử phát hành **chậm hơn** lúc thu tiền, Dsmart POS báo thanh toán trước (không kèm link), rồi (nếu hai bên thống nhất dùng, hiện Dsmart POS không dùng) gửi link bổ sung bằng lệnh `POST /api/pos/v1/baskets/{mã giỏ}/invoice` (mục 4). Link phải bắt đầu bằng `https://`.
 
 ## 1. Quy trình tổng thể
 
@@ -565,7 +567,7 @@ Khách có thể quét rồi bỏ đi, hoặc bấm Thanh toán nhưng không ra
 - **Giá từng dòng:** nên gửi `unitPrice`, `discount`, `lineTotal` trong `lines` để bill khớp số thực thu.
 - **`transactionUrl` tùy chọn:** quản trị cấu hình mẫu link (`PUT /api/a/pos/links`, ví dụ `https://dsmart.vn/giao-dich/{posOrderRef}`); BRG tự dựng khi POS không gửi.
 - **`/refund` theo `sku`:** `lines: [{ sku, qty, amount }]`, không hoàn quá số lượng đã bán (`409 REFUND_TOO_LARGE`); `reason` có thể bỏ trống.
-- **`/update` và `/cancelled`** không bắt buộc với Dsmart POS. `/paid` gửi muộn (cuối ngày) vẫn được nhận kể cả khi giỏ đã quá hạn 30 phút hoặc bị quản lý nhả (ghi nhật ký "thanh toán sau khi hủy"). `invoiceUrl` có thể null, bổ sung sau bằng `/invoice`.
+- **`/update` và `/cancelled`** không bắt buộc với Dsmart POS. `/paid` gửi muộn (cuối ngày) vẫn được nhận kể cả khi giỏ đã quá hạn 30 phút hoặc bị quản lý nhả (ghi nhật ký "thanh toán sau khi hủy"). `invoiceUrl` có thể null (Dsmart POS không dùng `/invoice`, nên link chưa có thì để trống).
 
 ## Quy tắc chặt hơn (từ phiên bản 3.9)
 
@@ -599,6 +601,17 @@ Trang quản trị **Giỏ hàng: thời gian & giới hạn** cho quản trị 
 
 ## Link hóa đơn điện tử để khách tự khai báo (từ phiên bản 5.5)
 
-Khách mua tự phục vụ không khai báo thông tin xuất hóa đơn trên ứng dụng BRG và BRG không gửi thông tin đó cho Dsmart POS, nên `invoiceUrl` phải là **link riêng của đúng bill** (ứng với `posOrderRef` vừa báo): khách bấm "Xem hóa đơn điện tử" (ứng dụng và email bill; bill PDF có link bấm được) thì mở thẳng cổng hóa đơn của nhà cung cấp, **đăng nhập hoặc xác thực** rồi tự khai báo (tên đơn vị, mã số thuế, địa chỉ, email) và nhận hóa đơn. **Link do Dsmart POS tạo và gửi sang** (Dsmart POS có thông tin bill và hóa đơn); BRG không tự dựng, không tra cứu và không gọi hệ thống hóa đơn để lấy link, chỉ chuyển link cho khách. Trên ứng dụng giỏ QR BRG không thu thập hay gửi cho Dsmart POS thông tin khai báo của khách. Link nên còn hiệu lực đủ lâu (đề nghị tối thiểu 30 ngày), khó đoán và chỉ mở được bill của chính khách. Hóa đơn xuất cuối ngày: gửi link khai báo ngay trong lệnh `paid` nếu cổng hỗ trợ, hoặc để trống rồi gửi bổ sung bằng `/invoice` khi có. Tài liệu API gửi đối tác bản 1.5 (mục 4.1). **API không đổi.**
+Khách mua tự phục vụ không khai báo thông tin xuất hóa đơn trên ứng dụng BRG và BRG không gửi thông tin đó cho Dsmart POS, nên `invoiceUrl` phải là **link riêng của đúng bill** (ứng với `posOrderRef` vừa báo): khách bấm "Xem hóa đơn điện tử" (ứng dụng và email bill; bill PDF có link bấm được) thì mở thẳng cổng hóa đơn của nhà cung cấp, **đăng nhập hoặc xác thực** rồi tự khai báo (tên đơn vị, mã số thuế, địa chỉ, email) và nhận hóa đơn. **Link do Dsmart POS tạo và gửi sang** (Dsmart POS có thông tin bill và hóa đơn); BRG không tự dựng, không tra cứu và không gọi hệ thống hóa đơn để lấy link, chỉ chuyển link cho khách. Trên ứng dụng giỏ QR BRG không thu thập hay gửi cho Dsmart POS thông tin khai báo của khách. Link nên còn hiệu lực đủ lâu (đề nghị tối thiểu 30 ngày), khó đoán và chỉ mở được bill của chính khách. Hóa đơn xuất cuối ngày: gửi link khai báo ngay trong lệnh `paid` nếu cổng hỗ trợ, hoặc để trống nếu chưa có (Dsmart POS không dùng `/invoice`; lệnh đó chỉ là tùy chọn). Tài liệu API gửi đối tác bản 1.5 (mục 4.1). **API không đổi.**
 
-Dsmart POS gửi link cho BRG theo một trong hai cách: kèm trong lệnh `paid` (trường `invoiceUrl`), hoặc gửi riêng sau bằng `POST /api/pos/v1/baskets/{mã giỏ}/invoice` (`pointCode`, `posOrderRef`, `invoiceUrl`; gửi lại nhiều lần được, link mới thay link cũ; `409 NOT_PAID` nếu chưa báo thanh toán). Chi tiết ở mục 4.1 và 5.2 của tài liệu API 1.5.
+Dsmart POS gửi link cho BRG theo một trong hai cách: kèm trong lệnh `paid` (trường `invoiceUrl`), hoặc (tùy chọn, hiện Dsmart POS không dùng) gửi riêng sau bằng `POST /api/pos/v1/baskets/{mã giỏ}/invoice` (`pointCode`, `posOrderRef`, `invoiceUrl`; gửi lại nhiều lần được, link mới thay link cũ; `409 NOT_PAID` nếu chưa báo thanh toán). Chi tiết ở mục 4.1 và 5.2 của tài liệu API 1.5.
+
+## Phạm vi tích hợp với Dsmart POS: chỉ 2 lệnh (từ phiên bản 6.1)
+
+Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.0) coi chúng là phụ lục.
+
+- **Lệnh báo thanh toán gọi ngầm** sau khi thu tiền: thu ngân không chờ kết quả. Lỗi thì Dsmart POS gửi lại ở nền (cùng nội dung); BRG vẫn nhận báo muộn hoặc gửi tay.
+- **`sku` là SKU_ID** trong cơ sở dữ liệu Dsmart POS (cùng mã `maHang` của API giá). `barcode` chỉ để đối chiếu.
+- **Tiền là số nguyên đồng**, không nhận số lẻ (400 `BAD_AMOUNT`/`BAD_PAYMENTS`/`BAD_LINES`). Dsmart POS làm tròn theo hóa đơn thật; phần chênh hiện thành dòng "Điều chỉnh theo hóa đơn" trên bill.
+- **Link hóa đơn** (`invoiceUrl`, từ module m-invoice của Dsmart POS) chỉ gửi kèm lệnh `paid`; chưa có thì để trống, thanh toán vẫn thành công và khách không thấy nút "Xem hóa đơn điện tử".
+- **Trả hàng sau thanh toán:** không có lệnh `refund` thì BRG không biết; bill và doanh thu trên BRG giữ số lúc thanh toán (tham khảo), số đúng lấy từ Dsmart POS.
+- **Hàng PLU, hàng cân, số lượng lẻ:** chưa hỗ trợ (`qty` trong giỏ là số nguyên 1 đến 99). Nhãn cân mà hệ thống giá không có mã đó vào giỏ dạng "chưa có giá" với `qty` 1 và `barcode` nguyên văn. Cách xử lý chính thức chờ hai bên chốt.

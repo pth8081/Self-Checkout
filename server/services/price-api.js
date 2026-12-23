@@ -64,13 +64,17 @@ export async function callPriceApi(db, maDiem, maVach, fetchImpl = safeFetch, pa
     const j = await r.json();
     const thuong = int(j.giaThuong), km = int(j.giaKhuyenMai);
     if (j.maHang == null || thuong == null || Number.isNaN(thuong) || Number.isNaN(km)) return { status: 'error', code: 'BAD_DATA', message: 'API giá trả dữ liệu không đúng dạng' };
-    const promo = j.coKhuyenMai === true && km != null;
+    // Tài liệu API giá 1.4: giaApDung là giá tính tiền cho khách (đã xét khuyến mại); coKhuyenMai là số 1/0, bản cũ là true/false.
+    // Không có giaApDung hợp lệ (bản API cũ) thì tự chọn theo coKhuyenMai và giaKhuyenMai.
+    const apDung = int(j.giaApDung);
+    const promo = [true, 1, '1', 'true'].includes(j.coKhuyenMai) && km != null;
+    const price = apDung > 0 ? apDung : (promo ? km : thuong);
     // Đối tác ánh xạ giá cho cả 3 loại mã: maHang (mã nội bộ), maVach (mã vạch chính) và dsMaVach (các mã vạch khác của cùng mặt hàng).
     // Mã vạch lưu theo mã vạch chính; riêng khi mã quét được là một mã vạch phụ trong dsMaVach thì lưu chính mã đó để tra lại bằng mã vạch tức thì.
     const ds = Array.isArray(j.dsMaVach) ? j.dsMaVach.map(String) : [];
     const primary = j.maVach ? String(j.maVach) : '';
     const barcode = primary && primary !== String(maVach) && ds.includes(String(maVach)) ? String(maVach) : (primary || String(maVach));
-    return { status: 'ok', row: { sku: String(j.maHang), barcode, name: String(j.tenHang || maVach).slice(0, 200), price: promo ? km : thuong, list_price: thuong, updatedAt: j.capNhatLuc || null } };
+    return { status: 'ok', row: { sku: String(j.maHang), barcode, name: String(j.tenHang || maVach).slice(0, 200), price, list_price: thuong, updatedAt: j.capNhatLuc || null } };
   } catch (e) {
     if (e instanceof NetBlocked) return { status: 'error', code: 'BLOCKED', message: e.message };
     return { status: 'error', code: e.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK', message: e.name === 'AbortError' ? `API giá không trả lời trong ${c.timeoutSec} giây` : 'Không kết nối được API giá' };
@@ -95,7 +99,7 @@ export async function ensurePrice(ctx, storeId, variants, fetchImpl) {
   const store = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(storeId);
   if (!store?.pos_code) return 'error';
   const cut = new Date(Date.now() - c.cacheMin * 60_000).toISOString();
-  const cached = (() => { for (const v of variants) { const r = db.prepare('SELECT synced_at FROM product_cache WHERE store_id = ? AND (barcode = ? OR sku = ?)').get(storeId, v, v); if (r) return r; } return null; })();
+  const cached = (() => { for (const v of variants) { const r = db.prepare('SELECT synced_at FROM product_cache WHERE store_id = ? AND (barcode = ? OR sku = ?) ORDER BY synced_at DESC').get(storeId, v, v); if (r) return r; } return null; })();
   if (cached && cached.synced_at >= cut) return 'fresh';
   const key = `${storeId}|${variants[0]}`;
   if (negative.get(key) > Date.now()) return 'notfound';

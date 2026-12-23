@@ -5,6 +5,7 @@ import { nextCounter } from '../db.js';
 import { nowIso, uuid, bad, notFound, conflict, forbidden, money, normCode, localDate, isEmail } from '../util.js';
 import { totals, itemCount, lineDiscount, promoLabel } from './pricing.js';
 import { normalizeBarcode } from './barcode.js';
+import { priceConfig } from './price-api.js';
 import { limitsFor } from './limits.js';
 import { vietQrPayload, makeReceiptToken, parseReceiptToken } from './qr.js';
 import { audit } from './audit.js';
@@ -183,7 +184,8 @@ function runOp(ctx, session, op, prices) {
     }
     const want = (cur?.qty || 0) + 1;
     if (want > lim.maxQty) return { ok: false, code: 'BAD_QTY', message: `Số lượng tối đa mỗi mặt hàng là ${lim.maxQty}` };
-    if (cur) db.prepare('UPDATE cart_items SET qty = ? WHERE id = ?').run(want, cur.id);
+    // Quét lại: cập nhật cả giá theo lần tra mới nhất (khuyến mại có thể vừa bắt đầu hoặc kết thúc)
+    if (cur) db.prepare('UPDATE cart_items SET qty=?, unit_price=?, list_price=?, promo_min_qty=?, promo_off=? WHERE id=?').run(want, p.price, p.list_price ?? null, p.promo_min_qty, p.promo_off, cur.id);
     else db.prepare(`INSERT INTO cart_items(session_id,sku,barcode,name,unit_price,qty,promo_min_qty,promo_off,age_restricted,added_at,list_price,no_price)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(session.id, p.sku, p.barcode, p.name, p.price, 1, p.promo_min_qty, p.promo_off, p.age_restricted, nowIso(), p.list_price ?? null, p.no_price ? 1 : 0);
     logScan(db, session, 'scan', n.code);
@@ -401,7 +403,8 @@ export function lockBasket(ctx, session, { ref, email } = {}) {
   if (session.status !== 'active') throw conflict('SESSION_CLOSED', 'Phiên này đã kết thúc');
   const items = itemsOf(db, session.id);
   if (!items.length) throw bad('EMPTY_CART', 'Giỏ hàng đang trống');
-  const { cur } = freshnessChanges(ctx, session, items);
+  // Đang dùng API giá: giữ giá đã tra khi quét, không lấy lại giá từ danh mục nhập sẵn
+  const cur = priceConfig(db).enabled ? new Map() : freshnessChanges(ctx, session, items).cur;
   return db.transaction(() => {
     for (const it of items) {
       const c = cur.get(it.sku);

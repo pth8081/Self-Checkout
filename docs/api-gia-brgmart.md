@@ -1,13 +1,13 @@
 # Tra giá theo mã vạch bằng API giá của đối tác (BRGMART)
 
-Khi khách quét mã vạch, BRG Scan & Checkout tra giá bán hiện tại bằng API giá của đối tác (tài liệu của đối tác, bản 1.1). Giá trên điện thoại chỉ là **tạm tính**; số tiền cuối cùng do Dsmart POS tính lại.
+Khi khách quét mã vạch, BRG Scan & Checkout tra giá bán hiện tại bằng API giá của đối tác (tài liệu của đối tác, bản 1.4). Giá trên điện thoại chỉ là **tạm tính**; số tiền cuối cùng do Dsmart POS tính lại.
 
 ## Cách hoạt động
 
 1. Khách quét mã vạch (EAN-13).
 2. BRG kiểm tra giá đã lưu của mặt hàng đó ở chi nhánh. Còn mới (mặc định 5 phút) thì dùng luôn, **không gọi API**. Nhờ vậy nhiều khách cùng quét một mặt hàng chỉ gọi API một lần.
 3. Chưa có hoặc đã cũ thì gọi `GET <địa chỉ API>?maVach=<mã vạch>&maDiem=<mã điểm chi nhánh>` kèm header `X-API-Key`, chờ tối đa 3 giây (đổi được).
-4. Đơn giá là `giaKhuyenMai` nếu `coKhuyenMai` là true, không thì `giaThuong`. Điện thoại hiện giá gốc gạch ngang kèm giá khuyến mại. Tên hàng lấy từ `tenHang`, nên BRG **không cần danh mục sản phẩm**.
+4. Đơn giá là `giaApDung` (giá tính tiền cho khách, đã xét khuyến mại). Nếu API không trả `giaApDung` thì lấy `giaKhuyenMai` khi `coKhuyenMai` là `1` (hoặc `true` ở bản cũ), không thì lấy `giaThuong`. Khi đơn giá thấp hơn `giaThuong`, điện thoại hiện giá gốc gạch ngang kèm giá khuyến mại. Tên hàng lấy từ `tenHang`, nên BRG **không cần danh mục sản phẩm**.
 
 **Mã điểm (`maDiem`)** là mã điểm đã gán cho chi nhánh trong BRG, trùng với mã điểm bên đối tác và Dsmart POS (xem phần file mã điểm).
 
@@ -61,7 +61,9 @@ Khi **tắt** API giá, hệ thống quay về cách cũ (tra trong danh mục s
 
 ## Lưu ý
 
-- Dữ liệu giá của đối tác đồng bộ 15 phút một lần, nên giá trên điện thoại có thể chậm tối đa chừng đó so với thực tế.
+- Dữ liệu giá của đối tác đồng bộ 15 phút một lần, cộng thời gian BRG giữ giá đã tra (mặc định 5 phút), nên giá trên điện thoại có thể chậm khoảng 20 phút so với thực tế.
+- Mặt hàng đã trong giỏ được cập nhật giá khi khách quét lại đúng mặt hàng đó.
+- Khi bật API giá, danh mục sản phẩm nhập sẵn không ghi đè giá đã tra.
 - API giá chỉ trả giá, **không có** cờ hàng giới hạn độ tuổi, ngừng bán, tồn kho. Các cảnh báo này không hiện khi dùng API giá; thu ngân tự kiểm tra giấy tờ.
 - Khuyến mại kiểu "mua N giảm" hoặc combo không nằm trong API này. Dsmart POS vẫn tính đúng khi thu tiền.
 - Hỏi đối tác thêm: giới hạn số lần gọi mỗi phút, môi trường thử, mã vạch ngoài EAN-13, hàng cân ký.
@@ -76,4 +78,4 @@ Nhiều mặt hàng chỉ in **mã nội bộ** (ví dụ `2003294173`, chính l
 
 Lỗi hệ thống (hết thời gian chờ, 5xx, từ chối khóa) không gọi lại bằng `maHang`. Mã không có ở cả hai tham số thì mặt hàng vào giỏ ở dạng "Chưa có giá, thu ngân sẽ tính".
 
-Đối tác ánh xạ giá cho **cả 3 loại mã**: `maHang` (mã nội bộ), `maVach` (mã vạch chính) và `dsMaVach` (danh sách mã vạch của cùng mặt hàng). Dữ liệu trả về mẫu: `{ maHang, tenHang, maVach, dsMaVach: [...], giaThuong, giaKhuyenMai, coKhuyenMai, capNhatLuc }`. BRG dùng `maHang` làm sku; quét bằng mã hàng, mã vạch chính hay mã vạch phụ đều ra cùng một mặt hàng và cùng một dòng giỏ.
+Đối tác ánh xạ giá cho **cả 3 loại mã**: `maHang` (mã nội bộ), `maVach` (mã vạch chính) và `dsMaVach` (danh sách mã vạch của cùng mặt hàng). Dữ liệu trả về mẫu: `{ maHang, tenHang, maVach, dsMaVach: [...], giaThuong, giaKhuyenMai, coKhuyenMai, giaApDung, capNhatLuc }`. BRG dùng `maHang` làm sku; quét bằng mã hàng, mã vạch chính hay mã vạch phụ đều ra cùng một mặt hàng và cùng một dòng giỏ.
