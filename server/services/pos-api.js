@@ -100,17 +100,22 @@ function lineNamer(db, tx) {
 function itemResolver(db, tx) {
   const cart = JSON.parse(tx.items_json);
   const cache = db.prepare('SELECT sku, barcode, name, price FROM product_cache WHERE store_id = ? AND (sku = ? OR barcode = ?)');
-  return (key) => {
+  const fromCart = (c) => ({ sku: c.sku, barcode: String(c.barcode), name: c.name, price: c.noPrice ? 0 : c.price, known: true });
+  const find = (key) => {
     const k = String(key);
     const c = cart.find((i) => String(i.sku) === k || String(i.barcode) === k);
-    if (c) return { sku: c.sku, barcode: String(c.barcode), name: c.name, price: c.noPrice ? 0 : c.price, known: true };
+    if (c) return fromCart(c);
     const r = cache.get(tx.store_id, k, k);
     if (r) return { sku: r.sku, barcode: String(r.barcode), name: r.name, price: r.price, known: true };
     return { sku: k, barcode: k, name: k, price: 0, known: false };
   };
+  find.unpriced = (barcode) => { const c = cart.find((i) => i.noPrice && String(i.barcode) === barcode); return c ? fromCart(c) : null; };
+  return find;
 }
 /** Thử lần lượt sku, barcode (và tên nếu cho phép) cho tới khi gặp mặt hàng BRG đã biết. */
 function findLine(find, l, byName = false) {
+  const bc = l?.barcode ? find.unpriced(String(l.barcode).trim()) : null; // mặt hàng "chưa có giá" gửi cho Dsmart POS với sku null: ghép theo barcode trong giỏ trước, dù Dsmart POS kèm sku riêng
+  if (bc) return bc;
   const keys = [l?.sku, l?.barcode, byName ? l?.name : null].filter(Boolean).map((k) => String(k).trim().slice(0, 64));
   for (const k of keys) { const it = find(k); if (it.known) return it; }
   return find(keys[0]);
@@ -328,7 +333,7 @@ function basketByCode(ctx, scope, code, body, claim = false) {
     db.prepare(`UPDATE transactions SET pos_order_ref=?, pos_status='claimed', pos_claimed_at=?, pos_cashier=COALESCE(?, pos_cashier), pos_terminal=COALESCE(?, pos_terminal) WHERE id=?`)
       .run(ref, nowIso(), body.cashier ? String(body.cashier).slice(0, 40) : null, body.terminal ? String(body.terminal).slice(0, 40) : null, tx.id);
   }
-  return { ref, storeId: tx.store_id };
+  return { ref, storeId: tx.store_id, before: tx };
 }
 /** Gửi bổ sung (hoặc cập nhật) link hóa đơn điện tử và link giao dịch sau khi đã báo thanh toán, vì hóa đơn có thể phát hành chậm hơn. */
 export function basketInvoice(ctx, scope, code, body = {}) {
@@ -343,8 +348,14 @@ export function basketInvoice(ctx, scope, code, body = {}) {
   return { ok: true, status: 'paid', ...linksOf(db.prepare('SELECT * FROM transactions WHERE id = ?').get(tx.id)) };
 }
 export function basketPaid(ctx, scope, code, body = {}) {
-  const { ref, storeId } = basketByCode(ctx, scope, code, body, true);
-  return orderPaid(ctx, scope, ref, body, storeId);
+  const { ref, storeId, before } = basketByCode(ctx, scope, code, body, true);
+  try { return orderPaid(ctx, scope, ref, body, storeId); }
+  catch (e) {
+    // Báo thanh toán bị từ chối (dữ liệu sai): trả giỏ về như trước, không để giỏ khách bị khóa ở trạng thái "đã nhận"
+    if (!before.pos_order_ref) ctx.db.prepare(`UPDATE transactions SET pos_order_ref=?, pos_status=?, pos_claimed_at=?, pos_cashier=?, pos_terminal=? WHERE id=? AND pos_status='claimed'`)
+      .run(null, before.pos_status, before.pos_claimed_at, before.pos_cashier, before.pos_terminal, before.id);
+    throw e;
+  }
 }
 export function basketCancelled(ctx, scope, code, body = {}) {
   let found;

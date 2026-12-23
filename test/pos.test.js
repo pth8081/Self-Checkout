@@ -1159,6 +1159,9 @@ test('bảo mật nghiệp vụ: mã đơn Dsmart trùng giữa hai cửa hàng 
   // quản trị nhả giỏ khi Dsmart đã nhận, rồi Dsmart báo thanh toán: tiền thật đã thu nên vẫn ghi nhận
   assert.equal((await pos(app, key, 'POST', '/baskets/Q7-CCCCCC23/update', { pointCode: 'SP-Q7', posOrderRef: 'HD0002', changes: [{ sku: 'SUA01', qty: 1, op: 'add' }] })).status, 200);
   const txId = app.ctx.db.prepare("SELECT id FROM transactions WHERE cart_code='Q7-CCCCCC23'").get().id;
+  // hai lần báo sai số tiền ở trên không được khóa giỏ; dựng riêng trạng thái "đã nhận" để thử nhả giỏ
+  assert.notEqual(app.ctx.db.prepare('SELECT pos_status FROM transactions WHERE id=?').get(txId).pos_status, 'claimed');
+  app.ctx.db.prepare("UPDATE transactions SET pos_status='claimed', pos_order_ref='HD0002', pos_claimed_at=? WHERE id=?").run(new Date().toISOString(), txId);
   const rel = await call(app, 'POST', `/api/a/pos/orders/${txId}/release`, { token: admin, body: { reason: 'Thu ngân treo máy' } });
   assert.equal(rel.status, 200, JSON.stringify(rel.body));
   const late = await paid('Q7-CCCCCC23', 'SP-Q7', { posOrderRef: 'HD0002', amount: 58000 });

@@ -253,7 +253,8 @@ function PosCard({ d, reload }) {
   const [busy, run] = useBusy();
   const [vals, setVals] = useState({});
   const [codes, setCodes] = useState({});
-  const sync = (id) => run(async () => { const r = await api.post('/integrations/pos/sync', id ? { storeId: id } : {}); await reload(); return r; }, id ? 'Đã đồng bộ Dsmart POS' : 'Đã đồng bộ tất cả chi nhánh');
+  const sync = (id) => run(async () => { const r = await api.post('/integrations/pos/sync', id ? { storeId: id } : {}); await reload();
+    if (r.skipped) toast('Không cần đồng bộ: đang dùng API giá, giá được tra mỗi khi khách quét'); else toast(id ? 'Đã đồng bộ Dsmart POS' : 'Đã đồng bộ tất cả chi nhánh', 'ok'); return r; });
   const saveCode = (s) => run(async () => { await api.put(`/stores/${s.id}`, { posCode: (codes[s.id] ?? '').trim() }); await reload(); }, 'Đã lưu mã điểm');
   const saveLimit = (s) => run(async () => { await api.put(`/stores/${s.id}/config`, { posStaleMinutes: Number(vals[s.id]) }); await reload(); }, 'Đã lưu ngưỡng cảnh báo');
   return html`<div class="card">
@@ -385,9 +386,7 @@ function ApiLinks({ base }) {
   const rows = [
     ['Địa chỉ cơ sở', '', base, 'Mọi lệnh gọi đều bắt đầu bằng địa chỉ này'],
     ['Lấy giỏ hàng (sau khi quét mã QR)', 'GET', `${base}/baskets/{mã giỏ}?pointCode={mã điểm}`, 'Thay {mã giỏ} bằng mã trong QR, {mã điểm} bằng mã điểm cửa hàng'],
-    ['Báo thanh toán thành công', 'POST', `${base}/baskets/{mã giỏ}/paid`, 'Gửi số tiền thực thu, mã đơn Dsmart POS, các dòng hàng'],
-    ['Hoàn trả', 'POST', `${base}/baskets/{mã giỏ}/refund`, 'Khi khách trả hàng sau thanh toán'],
-    ['Gửi bổ sung hóa đơn điện tử', 'POST', `${base}/baskets/{mã giỏ}/invoice`, 'Khi hóa đơn phát hành chậm'],
+    ['Báo thanh toán thành công', 'POST', `${base}/baskets/{mã giỏ}/paid`, 'Gửi số tiền thực thu, mã đơn Dsmart POS, các dòng hàng, link hóa đơn điện tử'],
     ['Kiểm tra kết nối', 'GET', `${base}/health`, 'Dùng để thử khóa API và kết nối']
   ];
   const all = ['BRG Scan & Checkout: API cho Dsmart POS', `Địa chỉ cơ sở: ${base}`, 'Xác thực: gửi header X-Api-Key: <khóa API do BRG cấp> trong mọi lệnh gọi (khóa gửi riêng, không kèm trong email này)', '',

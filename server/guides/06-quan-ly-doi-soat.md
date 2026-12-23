@@ -93,7 +93,7 @@ Việc quản lý cần làm:
 | Việc | Cách làm |
 |------|----------|
 | **Đơn lệch tiền** (số Dsmart POS khác tạm tính của BRG) | Xem nguyên nhân: khuyến mãi theo hóa đơn, làm tròn, hay sai sót. Lệch lớn hoặc lặp lại thì báo bộ phận Dsmart POS |
-| **Đơn chờ lâu** (Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo thanh toán) | Hỏi thu ngân. Nếu Dsmart POS sập giữa chừng, bấm **Nhả giỏ** kèm lý do để khách không bị kẹt. Nhả rồi mà Dsmart POS vẫn báo đã thanh toán thì BRG từ chối, phải đối soát tay |
+| **Đơn chờ lâu** (Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo thanh toán) | Hỏi thu ngân. Nếu Dsmart POS sập giữa chừng, bấm **Nhả giỏ** kèm lý do để khách không bị kẹt. Nhả rồi mà Dsmart POS vẫn báo đã thanh toán: giỏ QR thì BRG vẫn ghi nhận và đánh dấu để đối soát, luồng nhận giỏ qua API thì BRG từ chối, phải đối soát tay. **Giỏ QR thường không có trạng thái này** vì Dsmart POS chỉ báo khi đã thu tiền; khách tự bấm "Tiếp tục mua sắm" để lấy lại giỏ |
 | **Đơn đã hủy sau khi khách ra** | Xem nhật ký và xác minh với Dsmart POS, xử lý hàng hóa theo quy định của cửa hàng |
 | **Đối soát cuối ngày** | So số giao dịch và số tiền BRG đã thu trong ngày với báo cáo bán hàng của Dsmart POS (đơn có nguồn Scan & Checkout). Chênh lệch phải giải thích được |
 

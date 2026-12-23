@@ -257,3 +257,45 @@ test('cùng mã vạch nhưng danh mục cũ có sku khác: vẫn lấy giá v�
   assert.deepEqual([off.price, off.listPrice], [20000, null]);
   await app.close(); await p.close();
 });
+
+test('bật API giá: nút đồng bộ báo đã bỏ qua; tắt thì đồng bộ như cũ', async () => {
+  const { app, admin, p } = await setup({});
+  const sync = () => call(app, 'POST', '/api/a/integrations/pos/sync', { token: admin, body: { storeId: 'Q7' } });
+  assert.equal((await sync()).body.skipped, 'price_api');
+  await call(app, 'PUT', '/api/a/integrations/price-api', { token: admin, body: { enabled: false } });
+  const r = (await sync()).body;
+  assert.equal(r.skipped, undefined); assert.equal(r.results[0].storeId, 'Q7');
+  await app.close(); await p.close();
+});
+
+test('mặt hàng "chưa có giá": Dsmart POS gửi lại barcode (kèm sku riêng) thì bill không báo khác giỏ', async () => {
+  const { app, admin, p, sid } = await setup({});
+  const ean = (await import('../server/services/barcode.js')).ean13('893000000000');
+  // sku riêng của Dsmart POS đã có trong bảng giá với mã vạch chính khác: vẫn phải ghép theo barcode của giỏ
+  app.ctx.db.prepare(`INSERT INTO product_cache(store_id,sku,barcode,name,price,stock,unit,active,age_restricted,promo_min_qty,promo_off,synced_at) VALUES('Q7','SKU-DSMART-9','8934563138165','Hàng cân',30000,10,'',1,0,0,0,'2026-12-01T00:00:00Z')`).run();
+  await scan(app, sid, ean);
+  const key = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS' } })).body.key;
+  await call(app, 'POST', `/api/c/sessions/${sid}/basket`, { body: { ref: 'Q7-NOPRICE234' } });
+  const g = (await pos(app, key, 'GET', '/baskets/Q7-NOPRICE234?pointCode=SP-Q7')).body.items[0];
+  assert.equal(g.sku, null);
+  const paid = await pos(app, key, 'POST', '/baskets/Q7-NOPRICE234/paid', { pointCode: 'SP-Q7', posOrderRef: 'HD-NP-1', amount: 30000, method: 'cash', lines: [{ sku: 'SKU-DSMART-9', barcode: g.barcode, name: 'Hàng cân', qty: 1, lineTotal: 30000 }] });
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  const t = app.ctx.db.prepare("SELECT extra_qty, less_qty FROM transactions WHERE cart_code = 'Q7-NOPRICE234'").get();
+  assert.deepEqual([t.extra_qty, t.less_qty], [0, 0]);
+  await app.close(); await p.close();
+});
+
+test('báo thanh toán sai dữ liệu (400) không khóa giỏ: khách vẫn sửa được, gửi lại đúng thì nhận', async () => {
+  const { app, admin, p, sid } = await setup({ [MILK.maVach]: MILK });
+  await scan(app, sid, MILK.maVach);
+  const key = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS' } })).body.key;
+  await call(app, 'POST', `/api/c/sessions/${sid}/basket`, { body: { ref: 'Q7-BADPAY234' } });
+  const pay = (x) => pos(app, key, 'POST', '/baskets/Q7-BADPAY234/paid', { pointCode: 'SP-Q7', posOrderRef: 'HD-BP-1', amount: 21500, method: 'cash', ...x });
+  const row = () => app.ctx.db.prepare("SELECT status, pos_status, pos_order_ref FROM transactions WHERE cart_code = 'Q7-BADPAY234'").get();
+  const before = { ...row() };
+  for (const x of [{ method: 'la' }, { amount: 1.5 }, { lines: [] }]) { assert.equal((await pay(x)).status, 400); assert.deepEqual({ ...row() }, before); }
+  assert.equal((await call(app, 'POST', `/api/c/sessions/${sid}/unlock`)).status, 200); // "Tiếp tục mua sắm" không bị chặn
+  assert.equal((await pay({})).status, 200); // tiền đã thu theo mã cũ vẫn ghi nhận
+  assert.equal(row().status, 'paid');
+  await app.close(); await p.close();
+});
