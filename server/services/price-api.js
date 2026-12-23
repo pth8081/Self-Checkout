@@ -74,7 +74,7 @@ export async function callPriceApi(db, maDiem, maVach, fetchImpl = safeFetch, pa
     const ds = Array.isArray(j.dsMaVach) ? j.dsMaVach.map(String) : [];
     const primary = j.maVach ? String(j.maVach) : '';
     const barcode = primary && primary !== String(maVach) && ds.includes(String(maVach)) ? String(maVach) : (primary || String(maVach));
-    return { status: 'ok', row: { sku: String(j.maHang), barcode, name: String(j.tenHang || maVach).slice(0, 200), price, list_price: thuong, updatedAt: j.capNhatLuc || null } };
+    return { status: 'ok', row: { sku: String(j.maHang), barcode, name: String(j.tenHang || maVach).slice(0, 200), price, list_price: thuong, unit: String(j.donViTinh ?? '').trim().slice(0, 20), updatedAt: j.capNhatLuc || null } };
   } catch (e) {
     if (e instanceof NetBlocked) return { status: 'error', code: 'BLOCKED', message: e.message };
     return { status: 'error', code: e.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK', message: e.name === 'AbortError' ? `API giá không trả lời trong ${c.timeoutSec} giây` : 'Không kết nối được API giá' };
@@ -83,9 +83,9 @@ export async function callPriceApi(db, maDiem, maVach, fetchImpl = safeFetch, pa
 
 function save(db, storeId, row) {
   db.prepare(`INSERT INTO product_cache(store_id,sku,barcode,name,price,list_price,stock,unit,active,age_restricted,promo_min_qty,promo_off,synced_at)
-    VALUES(?,?,?,?,?,?,999999,'',1,0,0,0,?)
-    ON CONFLICT(store_id,sku) DO UPDATE SET barcode=excluded.barcode,name=excluded.name,price=excluded.price,list_price=excluded.list_price,
-      stock=999999,active=1,promo_min_qty=0,promo_off=0,synced_at=excluded.synced_at`).run(storeId, row.sku, row.barcode, row.name, row.price, row.list_price, nowIso());
+    VALUES(?,?,?,?,?,?,999999,?,1,0,0,0,?)
+    ON CONFLICT(store_id,sku) DO UPDATE SET barcode=excluded.barcode,name=excluded.name,price=excluded.price,list_price=excluded.list_price,unit=excluded.unit,
+      stock=999999,active=1,promo_min_qty=0,promo_off=0,synced_at=excluded.synced_at`).run(storeId, row.sku, row.barcode, row.name, row.price, row.list_price, row.unit || '', nowIso());
 }
 
 /**

@@ -12,6 +12,9 @@ export function totals(items) {
   return { subtotal: money(subtotal), discount: money(discount), total: money(subtotal - discount) };
 }
 
+/** Đơn vị tính là kg (hàng cân ký, giá là giá 1 kg). Chỉ nhận đúng đơn vị kg: "Túi 1kg", "500g" là hàng đóng gói bán theo cái. */
+export const isKgUnit = (u) => ['kg', 'kgs', 'kilogram', 'kilogam', 'kilo', 'ký', 'kí'].includes(String(u || '').normalize('NFC').trim().toLowerCase().replace(/\.$/, ''));
+
 export const itemCount = (items) => items.reduce((s, it) => s + it.qty, 0);
 
 const nf = new Intl.NumberFormat('vi-VN');

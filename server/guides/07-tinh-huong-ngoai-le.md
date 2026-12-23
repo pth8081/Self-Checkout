@@ -20,7 +20,7 @@ Cột **Ứng dụng** cho biết việc đó có công cụ trong ứng dụng 
 | Camera không quét được mã | Nhập mã tay: gõ dãy số dưới mã vạch. Mã quá mờ thì nhờ nhân viên hỗ trợ | Có |
 | Camera bị chặn | Làm theo hướng dẫn trên màn hình để bật quyền camera. Mở link trong Zalo hoặc Facebook thì chuyển sang Safari hoặc Chrome | Có |
 | Mã báo "chưa có trong hệ thống" | Nhờ nhân viên hỗ trợ. Mã được ghi vào danh sách **Mã không tìm thấy** để bổ sung vào Dsmart POS. Khách có thể mua mặt hàng đó ở quầy thường | Một phần |
-| Hàng bán theo cân, hàng tươi không mã cố định | Chưa hỗ trợ. Khách mua ở quầy thường | Thủ công |
+| Hàng bán theo cân, hàng tươi không mã cố định | Mặt hàng có đơn vị **Kg** trong API giá: khách quét được, app hiện giá 1 kg và "Tính tại quầy"; thu ngân cân, Dsmart POS tính tiền. Mặt hàng không có mã cố định: khách mua ở quầy thường | Có một phần |
 | Khách mất mạng giữa chừng | Giỏ lưu trên máy, quét tiếp được, tự đồng bộ khi có mạng. Thanh toán cần có mạng | Có |
 | Giá hoặc tồn kho đổi lúc khóa giỏ | Khách xem thay đổi và đồng ý, hoặc quay lại giỏ | Có |
 | Khách tải lại trang, đóng trình duyệt | Mở lại link, chọn tiếp tục giỏ cũ (trong 6 giờ) | Có |

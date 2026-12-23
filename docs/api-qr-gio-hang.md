@@ -151,7 +151,7 @@ Kết quả:
 |--------|---------|
 | `idx` | Số thứ tự dòng trong giỏ, bắt đầu từ 1 |
 | `sku` | **SKU_ID**: mã hàng nội bộ (cùng mã với `maHang` của API giá). `null` với mặt hàng "chưa có giá" |
-| `qty` | Số lượng, **số nguyên từ 1 đến 99** mỗi dòng. Cùng mặt hàng đã gộp thành một dòng. Không có hàng bán theo cân trong giỏ |
+| `qty` | Số lượng, **số nguyên từ 1 đến 99** mỗi dòng. Cùng mặt hàng đã gộp thành một dòng. Với hàng cân ký, `qty` là số túi khách quét, **không phải số kg** |
 | `barcode` | Mã vạch khách đã quét (phụ, để đối chiếu và tra khi `sku` là `null`) |
 | `name`, `unitPrice`, `priced` | Tên, đơn giá BRG và cờ có giá (chỉ để hiển thị; Dsmart POS tự tính giá) |
 
@@ -161,7 +161,9 @@ Các loại mặt hàng có thể gặp trong `items`:
 2. **Hàng "chưa có giá"** (`priced: false`): API giá hết thời gian hoặc chưa có giá. `sku`, `name`, `unitPrice` là `null`, Dsmart POS tra theo `barcode` và gửi lại `barcode` đó trong `lines` khi báo thanh toán.
 3. **Hàng ngừng bán** vẫn có thể nằm trong giỏ nếu mới ngừng sau khi khách quét; Dsmart POS tự quyết định bán hay không.
 
-Không có loại nào khác: không có hàng theo cân, combo hay hàng có số lượng lẻ.
+4. **Hàng cân ký** (đơn vị tính là kg trong hệ thống giá): cấu trúc như hàng thường, `unitPrice` là giá **1 kg**, `qty` là số túi. `total` của giỏ **không gồm** hàng cân. Thu ngân cân lại, Dsmart POS tính tiền theo số kg và gửi số kg đó ở `qty` trong `lines` (nhận số lẻ, ví dụ `0.75`).
+
+Không có loại nào khác: không có combo hay hàng có số lượng lẻ.
 
 **Nội dung Dsmart POS gửi lại** khi thanh toán (`/paid`): bắt buộc `pointCode`, `posOrderRef`, `amount` (số tiền thực thu), `method`; nên có `invoiceUrl`, `transactionUrl`; có thể kèm `invoiceNo`, `cashier`, `terminal`, `paidAt`, `note`. `lines` (các dòng bill) **không bắt buộc** và chỉ cần `sku` và `qty`, riêng mặt hàng có `sku` là `null` thì gửi `barcode` (Dsmart POS không phải gửi giá bán thực). BRG tạm tính giá từng dòng theo giá BRG đã biết; chênh lệch so với `amount` hiện là dòng "Điều chỉnh theo hóa đơn" trên bill của khách.
 
@@ -611,7 +613,7 @@ Dsmart POS gửi link cho BRG theo một trong hai cách: kèm trong lệnh `pai
 
 ## Phạm vi tích hợp với Dsmart POS: chỉ 2 lệnh (từ phiên bản 6.1)
 
-Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.1) coi chúng là phụ lục.
+Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.2) coi chúng là phụ lục.
 
 - **Lệnh báo thanh toán gọi ngầm** sau khi thu tiền: thu ngân không chờ kết quả. Lỗi thì Dsmart POS gửi lại ở nền (cùng nội dung); BRG vẫn nhận báo muộn hoặc gửi tay.
 - **`sku` là SKU_ID** trong cơ sở dữ liệu Dsmart POS (cùng mã `maHang` của API giá). `barcode` để đối chiếu; mặt hàng "chưa có giá" có `sku` là `null` thì Dsmart POS phải gửi lại `barcode` trong `lines`.
@@ -619,4 +621,4 @@ Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã
 - **Tiền là số nguyên đồng**, không nhận số lẻ (400 `BAD_AMOUNT`/`BAD_PAYMENTS`/`BAD_LINES`). Dsmart POS làm tròn theo hóa đơn thật; phần chênh hiện thành dòng "Điều chỉnh theo hóa đơn" trên bill.
 - **Link hóa đơn** (`invoiceUrl`, từ module m-invoice của Dsmart POS) chỉ gửi kèm lệnh `paid`; chưa có thì để trống, thanh toán vẫn thành công và khách không thấy nút "Xem hóa đơn điện tử".
 - **Trả hàng sau thanh toán:** không có lệnh `refund` thì BRG không biết; bill và doanh thu trên BRG giữ số lúc thanh toán (tham khảo), số đúng lấy từ Dsmart POS.
-- **Hàng PLU, hàng cân, số lượng lẻ:** chưa hỗ trợ (`qty` trong giỏ là số nguyên 1 đến 99). Nhãn cân mà hệ thống giá không có mã đó vào giỏ dạng "chưa có giá" với `qty` 1 và `barcode` nguyên văn. Cách xử lý chính thức chờ hai bên chốt.
+- **Hàng PLU, hàng cân ký:** `qty` trong giỏ luôn là số nguyên 1 đến 99, là số túi khách quét chứ không phải số kg. Mã hàng có đơn vị kg: `unitPrice` là giá 1 kg, không tính vào `total`; thu ngân cân lại, Dsmart POS tính tiền và gửi số kg ở `qty` trong `lines` (nhận số lẻ). Nhãn cân mà hệ thống giá không có mã đó vào giỏ dạng "chưa có giá" với `qty` 1 và `barcode` nguyên văn. Cách đọc khối lượng trên nhãn cân chờ hai bên chốt

@@ -66,7 +66,14 @@ Khi **tắt** API giá, hệ thống quay về cách cũ (tra trong danh mục s
 - Khi bật API giá, danh mục sản phẩm nhập sẵn không ghi đè giá đã tra.
 - API giá chỉ trả giá, **không có** cờ hàng giới hạn độ tuổi, ngừng bán, tồn kho. Các cảnh báo này không hiện khi dùng API giá; thu ngân tự kiểm tra giấy tờ.
 - Khuyến mại kiểu "mua N giảm" hoặc combo không nằm trong API này. Dsmart POS vẫn tính đúng khi thu tiền.
-- Hỏi đối tác thêm: giới hạn số lần gọi mỗi phút, môi trường thử, mã vạch ngoài EAN-13, hàng cân ký.
+- Hỏi đối tác thêm: giới hạn số lần gọi mỗi phút, môi trường thử, mã vạch ngoài EAN-13; hàng cân có luôn ghi `donViTinh` là `Kg` không; tem in từ cân (mã chứa khối lượng hoặc giá) có tra được bằng API này không.
+
+## Đơn vị tính và hàng cân ký (từ bản 6.5, tài liệu API giá 1.5)
+
+- `donViTinh` (Hộp, Gói, Chai, Kg...) hiện cạnh đơn giá trên điện thoại khách, trang quản trị và kết quả **Tra giá**. `null` thì không hiện.
+- `donViTinh` là kg (`Kg`, `KG`, `kilogram`, `ký`...) là **hàng cân ký**, giá là giá 1 kg. App chưa biết số kg nên mặt hàng vẫn vào giỏ, hiện giá 1 kg và "Tính tại quầy", **không cộng vào tạm tính**. Thu ngân cân, Dsmart POS tính tiền. Khách chưa tự nhập số kg.
+- Chỉ áp dụng khi bật API giá và chi nhánh dùng giỏ QR (Dsmart POS thu tiền). Đơn vị như `100g`, `Túi 1kg` coi là hàng bán theo cái.
+- Khi đối chiếu bill, hàng cân chỉ xem có hay không có trong đơn, không so số lượng (giỏ ghi số túi, Dsmart POS ghi số kg).
 
 ## Mã nội bộ, mã vạch chính và mã vạch phụ (từ phiên bản 4.7)
 
@@ -78,4 +85,4 @@ Nhiều mặt hàng chỉ in **mã nội bộ** (ví dụ `2003294173`, chính l
 
 Lỗi hệ thống (hết thời gian chờ, 5xx, từ chối khóa) không gọi lại bằng `maHang`. Mã không có ở cả hai tham số thì mặt hàng vào giỏ ở dạng "Chưa có giá, thu ngân sẽ tính".
 
-Đối tác ánh xạ giá cho **cả 3 loại mã**: `maHang` (mã nội bộ), `maVach` (mã vạch chính) và `dsMaVach` (danh sách mã vạch của cùng mặt hàng). Dữ liệu trả về mẫu: `{ maHang, tenHang, maVach, dsMaVach: [...], giaThuong, giaKhuyenMai, coKhuyenMai, giaApDung, capNhatLuc }`. BRG dùng `maHang` làm sku; quét bằng mã hàng, mã vạch chính hay mã vạch phụ đều ra cùng một mặt hàng và cùng một dòng giỏ.
+Đối tác ánh xạ giá cho **cả 3 loại mã**: `maHang` (mã nội bộ), `maVach` (mã vạch chính) và `dsMaVach` (danh sách mã vạch của cùng mặt hàng). Dữ liệu trả về mẫu: `{ maHang, tenHang, maVach, dsMaVach: [...], giaThuong, giaKhuyenMai, coKhuyenMai, giaApDung, donViTinh, capNhatLuc }`. BRG dùng `maHang` làm sku; quét bằng mã hàng, mã vạch chính hay mã vạch phụ đều ra cùng một mặt hàng và cùng một dòng giỏ.
