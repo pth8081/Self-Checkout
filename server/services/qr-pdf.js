@@ -2,7 +2,7 @@
 // Hai bố cục: 'page' = mỗi chi nhánh một trang A4 (mã to, dán ở cổng vào); 'grid' = 6 mã mỗi trang (2 cột x 3 hàng, viền nét đứt để cắt rời).
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
-import qrcode from 'qrcode-generator';
+import qrcode from '../../public/shared/vendor/qrcode.js'; // bản cục bộ dùng chung với giao diện: máy chủ cài --omit=dev không có gói npm này
 
 const FONT = new URL('../assets/fonts/', import.meta.url);
 const font = (n) => fs.readFileSync(new URL(n, FONT));
