@@ -3,10 +3,12 @@ const {chromium}=require('playwright');const http=require('http');const fs=requi
 const BASE=process.env.BASE||'http://localhost:3400';const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function api(method,url,body,headers={}){const r=await fetch(BASE+url,{method,headers:{'content-type':'application/json',...headers},body:body?JSON.stringify(body):undefined});return {status:r.status,body:await r.json().catch(()=>({}))};}
 const fails=[];const ok=(n,c)=>{console.log((c?'OK   ':'FAIL ')+n);if(!c)fails.push(n);};
-const MILK={maHang:'2003330491',tenHang:'Sữa tươi TH True Milk 1L',maVach:'8934696001589',giaThuong:24000,giaKhuyenMai:21500,coKhuyenMai:true};
+const MILK={maHang:'2003330491',tenHang:'Sữa tươi TH True Milk 1L',maVach:'8934696001589',giaThuong:24000,giaKhuyenMai:21500,coKhuyenMai:true,donViTinh:'Hộp'};
+const PORK={maHang:'2009990001',tenHang:'Thịt ba chỉ',maVach:'8934851503897',giaThuong:140000,giaKhuyenMai:null,coKhuyenMai:0,giaApDung:140000,donViTinh:'Kg'};
 const calls=[];
 const partner=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');calls.push({v:u.searchParams.get('maVach'),d:u.searchParams.get('maDiem'),k:req.headers['x-api-key']});
  if(u.searchParams.get('maVach')===MILK.maVach){res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(MILK));}
+ if(u.searchParams.get('maVach')===PORK.maVach){res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(PORK));}
  res.writeHead(404);res.end('{}');});
 (async()=>{
  await new Promise(r=>partner.listen(0,'127.0.0.1',r));const purl=`http://127.0.0.1:${partner.address().port}/api/v1/reports/gia-ban/run`;
@@ -34,7 +36,7 @@ const partner=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');
  await c.click('text=Bắt đầu mua sắm');await c.click('text=Bỏ qua').catch(()=>{});await sleep(800);
  const dev=await c.evaluate(()=>JSON.parse(localStorage.getItem('brg.device')));const h={'x-device-id':dev};
  const sid=(await api('POST','/api/c/sessions',{storeId:'Q7'},h)).body.session.id;
- const r=await api('POST',`/api/c/sessions/${sid}/ops`,{ops:[{id:'1',type:'scan',barcode:MILK.maVach},{id:'2',type:'scan',barcode:'8934563138165'}]},h);
+ const r=await api('POST',`/api/c/sessions/${sid}/ops`,{ops:[{id:'1',type:'scan',barcode:MILK.maVach},{id:'2',type:'scan',barcode:'8934563138165'},{id:'3',type:'scan',barcode:PORK.maVach}]},h);
  ok('API giá được gọi đúng maVach, maDiem và khóa',calls.some(x=>x.v===MILK.maVach&&x.d==='001'&&x.k==='khoa-e2e'));
  ok('quét hàng có khuyến mại: giá 21.500',r.body.results[0].item&&r.body.results[0].item.price===21500&&r.body.results[0].item.listPrice===24000);
  ok('hàng không có giá vẫn vào giỏ',r.body.results[1].item&&r.body.results[1].item.noPrice===true);
@@ -43,6 +45,8 @@ const partner=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');
  await c.evaluate(()=>{location.hash='#/cart'});await sleep(1000);
  ok('giỏ hiện giá gốc gạch và nhãn Khuyến mại',await c.isVisible('s:has-text("24.000")')&&await c.isVisible('text=Khuyến mại'));
  ok('giỏ hiện cảnh báo mặt hàng chưa có giá',await c.isVisible('text=chưa tra được giá')&&await c.isVisible('text=Chưa có giá'));
+ ok('giỏ hiện đơn vị tính, hàng cân tính tại quầy và không cộng vào tổng',await c.isVisible('text=/ Hộp')&&await c.isVisible('text=/ kg')&&await c.isVisible('text=Tính tại quầy')&&await c.isVisible('text=1 mặt hàng cân ký')&&(await c.textContent('.sum .tot')).includes('21.500'));
+ await c.setViewportSize({width:390,height:844});await c.screenshot({path:'/tmp/brg-kg-cart.png',fullPage:true});
  ok('không lỗi JS',errs.length===0);if(errs.length)console.log(errs);
  await b.close();partner.close();
  console.log(fails.length?'FAILS: '+JSON.stringify(fails):'FAILS: []');process.exit(fails.length?1:0);

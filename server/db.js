@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS integration_keys (
 /** Thêm cột còn thiếu cho CSDL tạo từ phiên bản cũ (CREATE TABLE IF NOT EXISTS không tự thêm cột). */
 export const MIGRATIONS = [
   ['product_cache', 'list_price', 'INTEGER'], ['cart_items', 'list_price', 'INTEGER'], ['cart_items', 'no_price', 'INTEGER NOT NULL DEFAULT 0'],
+  ['cart_items', 'unit', 'TEXT'], ['cart_items', 'kg_price', 'INTEGER'], // kg_price: giá 1 kg của hàng cân (khi đó unit_price = 0, không cộng vào tạm tính); NULL là hàng thường
   ['transactions', 'cancel_reason', 'TEXT'], ['transactions', 'pii_purged_at', 'TEXT'],
   ['transactions', 'extra_qty', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'extra_value', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'less_qty', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'pos_draft_json', 'TEXT'],

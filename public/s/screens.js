@@ -178,8 +178,8 @@ export function Cart({ c, id }) {
       <h2>${items.length} loại · ${tx.itemCount} sản phẩm</h2>
       <div class="list">${items.map((i, n) => html`<div class="item" key=${n}>
         <div class="tile" style=${`--h:${fmt.tone(n + 3)}`}>${i.qty}×</div>
-        <div class="grow"><div class="name">${i.name}</div><div class="small muted">${fmt.money(i.price)} × ${i.qty}${i.discount ? ` · giảm ${fmt.money(i.discount)}` : ''}${i.ageRestricted ? ' · 18+' : ''}</div></div>
-        <div class="b num">${fmt.money(i.price * i.qty - (i.discount || 0))}</div></div>`)}</div>
+        <div class="grow"><div class="name">${i.name}</div><div class="small muted">${i.weighed ? `${fmt.money(i.kgPrice)} / kg` : fmt.money(i.price)} × ${i.qty}${i.discount ? ` · giảm ${fmt.money(i.discount)}` : ''}${i.ageRestricted ? ' · 18+' : ''}</div></div>
+        <div class="b num">${i.weighed ? 'Tính tại quầy' : fmt.money(i.price * i.qty - (i.discount || 0))}</div></div>`)}</div>
       <div class="sum"><div><span>Tạm tính</span><span class="num">${fmt.money(tx.subtotal)}</span></div>
         ${tx.discount > 0 && html`<div><span>Khuyến mãi</span><span class="num" style="color:var(--ok)">−${fmt.money(tx.discount)}</span></div>`}
         ${mode === 'main' && tx.extraDue > 0 && html`<div><span>Thu bổ sung (chênh lệch)</span><span class="num">${fmt.money(tx.extraDue)}</span></div>`}
@@ -307,7 +307,7 @@ export function TxDetail({ c, id }) {
     <div class="row wrap"><${Pill} tone=${s.tone}>${s.text}<//><${Pill}>${fmt.method(tx.method)}<//>${tx.checkDone && html`<${Pill} tone="info">Đã kiểm tra<//>`}${tx.posStatus && html`<${Pill} tone=${tx.posStatus === 'paid' ? 'ok' : tx.posStatus === 'cancelled' ? '' : 'warn'}>${POS_ST[tx.posStatus] || tx.posStatus}<//>`}</div>
     ${tx.extraDue > 0 && html`<${Banner} tone="warn" icon="cash" title=${`Còn thu bổ sung ${fmt.money(tx.extraDue)}`}>Khách cần trả thêm trước khi ra cổng.<//>`}
     <div class="card"><div class="list">${(tx.items || []).map((i, n) => html`<div class="item" key=${n}><div class="tile" style=${`--h:${fmt.tone(n + 3)}`}>${i.qty}×</div>
-      <div class="grow"><div class="name">${i.name}</div><div class="small muted">${fmt.money(i.price)} × ${i.qty}</div></div><div class="b num">${fmt.money(i.price * i.qty - (i.discount || 0))}</div></div>`)}</div>
+      <div class="grow"><div class="name">${i.name}</div><div class="small muted">${i.weighed ? `${fmt.money(i.kgPrice)} / kg` : fmt.money(i.price)} × ${i.qty}</div></div><div class="b num">${i.weighed ? 'Tính tại quầy' : fmt.money(i.price * i.qty - (i.discount || 0))}</div></div>`)}</div>
       <div class="sum"><div><span>Tạm tính</span><span class="num">${fmt.money(tx.subtotal)}</span></div>${tx.discount > 0 && html`<div><span>Khuyến mãi</span><span class="num">−${fmt.money(tx.discount)}</span></div>`}
         <div class="tot"><span>Tổng</span><span class="num">${fmt.money(tx.total)}</span></div>
         ${tx.posAmount != null && html`<div><span>Đã trả (theo Dsmart POS)</span><b class="num">${fmt.money(tx.posAmount)}</b></div>`}</div></div>

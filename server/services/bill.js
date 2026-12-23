@@ -11,13 +11,24 @@ const METHOD = { mixed: 'Nhiều hình thức', cash: 'Tiền mặt', qr_transfe
 /** Link hóa đơn điện tử và link giao dịch do Dsmart POS gửi kèm khi báo thanh toán (hoặc gửi bổ sung sau). */
 export const linksOf = (tx) => ({ invoiceUrl: tx.pos_invoice_url || null, transactionUrl: tx.pos_transaction_url || null });
 
-/** So giỏ khách quét với các dòng Dsmart POS: mặt hàng bớt đi, thêm vào hoặc đổi số lượng. */
+const r3 = (n) => Math.round(n * 1000) / 1000; // cộng số kg lẻ không để đuôi 0,30000000000000004
+/** Không so số lượng: hàng cân, hoặc Dsmart POS báo số lẻ (chắc chắn là số kg, ví dụ nhãn cân "chưa có giá"). */
+const loose = (weighed, posQty) => weighed || !Number.isInteger(r3(posQty));
+/** Số mặt hàng trong đơn Dsmart POS để hiện cho khách: hàng cân đếm theo số túi đã quét (không có trong giỏ thì tính 1), không cộng số kg. */
+export function posCount(cartItems, posLines) {
+  const cart = new Map(); for (const i of cartItems) { const k = String(i.barcode); cart.set(k, { qty: (cart.get(k)?.qty || 0) + i.qty, weighed: !!i.weighed }); }
+  const pos = new Map(); for (const l of posLines) { const k = String(l.barcode || l.name); pos.set(k, (pos.get(k) || 0) + l.qty); }
+  let n = 0; for (const [k, q] of pos) { const c = cart.get(k); n += loose(c?.weighed, q) ? c?.qty || 1 : r3(q); }
+  return n;
+}
+
+/** Hàng cân: giỏ ghi số túi, Dsmart POS ghi số kg nên không so số lượng, chỉ xem có hay không. So giỏ khách quét với các dòng Dsmart POS: mặt hàng bớt đi, thêm vào hoặc đổi số lượng. */
 export function diffLines(cartItems, posLines) {
-  const cart = new Map(); for (const i of cartItems) cart.set(String(i.barcode), { name: i.name, qty: i.qty });
+  const cart = new Map(); for (const i of cartItems) cart.set(String(i.barcode), { name: i.name, qty: i.qty, weighed: !!i.weighed });
   const pos = new Map();
-  for (const l of posLines) { const k = String(l.barcode || l.name); pos.set(k, { name: l.name, qty: (pos.get(k)?.qty || 0) + l.qty }); }
+  for (const l of posLines) { const k = String(l.barcode || l.name); pos.set(k, { name: l.name, qty: r3((pos.get(k)?.qty || 0) + l.qty) }); }
   const removed = [], added = [], changed = [];
-  for (const [bc, c] of cart) { const q = pos.get(bc); if (!q) removed.push({ barcode: bc, name: c.name, qty: c.qty }); else if (q.qty !== c.qty) changed.push({ barcode: bc, name: c.name, from: c.qty, to: q.qty }); }
+  for (const [bc, c] of cart) { const q = pos.get(bc); if (!q) removed.push({ barcode: bc, name: c.name, qty: c.qty }); else if (q.qty !== c.qty && !loose(c.weighed, q.qty)) changed.push({ barcode: bc, name: c.name, from: c.qty, to: q.qty }); }
   for (const [bc, q] of pos) if (!cart.has(bc)) added.push({ barcode: bc, name: q.name, qty: q.qty });
   return { removed, added, changed, same: !removed.length && !added.length && !changed.length };
 }
@@ -27,14 +38,17 @@ export function diffLines(cartItems, posLines) {
  */
 export function extraOf(cartItems, posLines) {
   const cart = new Map(); for (const i of cartItems) cart.set(String(i.barcode), (cart.get(String(i.barcode)) || 0) + i.qty);
+  const weighed = new Set(cartItems.filter((i) => i.weighed).map((i) => String(i.barcode)));
+  const whole = (n) => Math.ceil(r3(n)); // cột số lượng là số nguyên: hàng cân thêm tại quầy (0,75 kg) tính là 1
   const pos = new Map();
   for (const l of posLines) { const k = String(l.barcode || l.name); const c = pos.get(k) || { qty: 0, total: 0 }; c.qty += l.qty; c.total += l.lineTotal; pos.set(k, c); }
   let extraQty = 0, extraValue = 0, lessQty = 0;
   for (const [k, p] of pos) {
+    if (cart.has(k) && loose(weighed.has(k), p.qty)) continue;
     const inCart = cart.get(k) || 0, unit = p.qty ? p.total / p.qty : 0;
-    if (p.qty > inCart) { extraQty += p.qty - inCart; extraValue += Math.round((p.qty - inCart) * unit); }
+    if (p.qty > inCart) { extraQty += whole(p.qty - inCart); extraValue += Math.round((p.qty - inCart) * unit); }
   }
-  for (const [k, q] of cart) { const p = pos.get(k)?.qty || 0; if (q > p) lessQty += q - p; }
+  for (const [k, q] of cart) { const p = pos.get(k)?.qty || 0; if (p > 0 && loose(weighed.has(k), p)) continue; if (q > p) lessQty += whole(q - p); }
   return { extraQty, extraValue, lessQty };
 }
 /** Khác biệt giữa giỏ khách quét và đơn Dsmart POS đã thanh toán (null nếu Dsmart POS không gửi dòng hàng). */
@@ -44,7 +58,7 @@ export function billOf(ctx, tx) {
   const { db } = ctx;
   const store = db.prepare('SELECT * FROM stores WHERE id = ?').get(tx.store_id);
   const posLines = tx.pos_bill_json ? JSON.parse(tx.pos_bill_json) : null;
-  const items = posLines || JSON.parse(tx.items_json).map((i) => ({ barcode: i.barcode, name: i.name, qty: i.qty, unitPrice: i.price, discount: i.discount || 0, lineTotal: i.price * i.qty - (i.discount || 0) }));
+  const items = posLines || JSON.parse(tx.items_json).map((i) => ({ barcode: i.barcode, name: i.weighed ? `${i.name} (hàng cân, tính tại quầy)` : i.name, qty: i.qty, unitPrice: i.price, discount: i.discount || 0, lineTotal: i.price * i.qty - (i.discount || 0) }));
   const total = tx.pos_amount ?? tx.total;
   // Dsmart POS có thể giảm ở cấp hóa đơn (voucher, làm tròn...) nên tổng tiền khác tổng các dòng: hiện phần chênh để bill cộng đúng.
   const refunds = db.prepare('SELECT * FROM refunds WHERE transaction_id = ? ORDER BY id').all(tx.id).map((r) => ({ amount: r.amount, reason: r.reason, at: r.created_at, lines: r.lines_json ? JSON.parse(r.lines_json) : [] }));

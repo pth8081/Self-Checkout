@@ -3,14 +3,14 @@
 import { config } from '../config.js';
 import { nextCounter } from '../db.js';
 import { nowIso, uuid, bad, notFound, conflict, forbidden, money, normCode, localDate, isEmail } from '../util.js';
-import { totals, itemCount, lineDiscount, promoLabel } from './pricing.js';
+import { totals, itemCount, lineDiscount, promoLabel, isKgUnit } from './pricing.js';
 import { normalizeBarcode } from './barcode.js';
 import { priceConfig } from './price-api.js';
 import { limitsFor } from './limits.js';
 import { vietQrPayload, makeReceiptToken, parseReceiptToken } from './qr.js';
 import { audit } from './audit.js';
 import { issueInvoice } from './invoice.js';
-import { linksOf, cartDiffOf, diffLines } from './bill.js';
+import { linksOf, cartDiffOf, diffLines, posCount } from './bill.js';
 import { canCash, canGate, isManager } from '../auth.js';
 import { encodeBasketShort, makeBasketRef } from '../../public/shared/basket.js';
 
@@ -41,11 +41,16 @@ export function storeView(db, storeId) {
 // ====================== Phiên mua sắm & giỏ hàng ======================
 const itemsOf = (db, sessionId) => db.prepare('SELECT * FROM cart_items WHERE session_id = ? ORDER BY id').all(sessionId);
 
+/** Hàng cân ký: chỉ khi đang dùng API giá và chi nhánh thu tiền bằng Dsmart POS (giỏ QR). Luồng cũ BRG tự thu tiền nên vẫn phải tính đủ. */
+export const isWeighed = (db, storeId, p) => !p.no_price && isKgUnit(p.unit) && priceConfig(db).enabled && getStoreConfig(db, storeId).cfg.checkout_mode === 'basket';
+
 function itemView(it) {
   const discount = lineDiscount(it);
+  const ref = it.kg_price ?? it.unit_price; // giá để hiện: hàng cân là giá 1 kg
   return {
     id: it.id, sku: it.sku, barcode: it.barcode, name: it.name, price: it.unit_price, qty: it.qty,
-    listPrice: it.list_price && it.list_price > it.unit_price ? it.list_price : null, noPrice: !!it.no_price,
+    listPrice: it.list_price && it.list_price > ref ? it.list_price : null, noPrice: !!it.no_price,
+    unit: it.unit || '', weighed: it.kg_price != null, kgPrice: it.kg_price ?? null,
     lineTotal: it.unit_price * it.qty - discount, discount, ageRestricted: !!it.age_restricted,
     promo: promoLabel(it.promo_min_qty, it.promo_off), promoMin: it.promo_min_qty, promoOff: it.promo_off
   };
@@ -185,9 +190,12 @@ function runOp(ctx, session, op, prices) {
     const want = (cur?.qty || 0) + 1;
     if (want > lim.maxQty) return { ok: false, code: 'BAD_QTY', message: `Số lượng tối đa mỗi mặt hàng là ${lim.maxQty}` };
     // Quét lại: cập nhật cả giá theo lần tra mới nhất (khuyến mại có thể vừa bắt đầu hoặc kết thúc)
-    if (cur) db.prepare('UPDATE cart_items SET qty=?, unit_price=?, list_price=?, promo_min_qty=?, promo_off=? WHERE id=?').run(want, p.price, p.list_price ?? null, p.promo_min_qty, p.promo_off, cur.id);
-    else db.prepare(`INSERT INTO cart_items(session_id,sku,barcode,name,unit_price,qty,promo_min_qty,promo_off,age_restricted,added_at,list_price,no_price)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(session.id, p.sku, p.barcode, p.name, p.price, 1, p.promo_min_qty, p.promo_off, p.age_restricted, nowIso(), p.list_price ?? null, p.no_price ? 1 : 0);
+    // Hàng cân ký: chưa biết số kg nên đơn giá trong giỏ là 0 (không cộng vào tạm tính), giá 1 kg để riêng cho khách xem; thu ngân cân và Dsmart POS tính tiền
+    const kg = isWeighed(db, session.store_id, p) ? p.price : null;
+    const unitPrice = kg === null ? p.price : 0;
+    if (cur) db.prepare('UPDATE cart_items SET qty=?, unit_price=?, list_price=?, promo_min_qty=?, promo_off=?, unit=?, kg_price=? WHERE id=?').run(want, unitPrice, p.list_price ?? null, p.promo_min_qty, p.promo_off, p.unit || null, kg, cur.id);
+    else db.prepare(`INSERT INTO cart_items(session_id,sku,barcode,name,unit_price,qty,promo_min_qty,promo_off,age_restricted,added_at,list_price,no_price,unit,kg_price)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(session.id, p.sku, p.barcode, p.name, unitPrice, 1, p.promo_min_qty, p.promo_off, p.age_restricted, nowIso(), p.list_price ?? null, p.no_price ? 1 : 0, p.unit || null, kg);
     logScan(db, session, 'scan', n.code);
     const item = itemView(db.prepare('SELECT * FROM cart_items WHERE session_id = ? AND sku = ?').get(session.id, p.sku));
     return { ok: true, item };
@@ -257,8 +265,8 @@ export function txView(ctx, tx, { staff = false } = {}) {
     ...(tx.status === 'paid' ? linksOf(tx) : { invoiceUrl: null, transactionUrl: null }),
     // Đơn Dsmart POS thực mua (sau khi thanh toán) và đơn Dsmart POS đang tính (trước khi thanh toán) so với giỏ khách quét
     cartDiff: tx.status === 'paid' ? cartDiffOf(tx) : null,
-    posItemCount: tx.status === 'paid' && tx.pos_bill_json ? JSON.parse(tx.pos_bill_json).reduce((a, l) => a + l.qty, 0) : null,
-    posDraft: tx.status === 'awaiting_counter' && tx.pos_draft_json ? (() => { const d = JSON.parse(tx.pos_draft_json); return { total: d.amount, itemCount: d.lines.reduce((a, l) => a + l.qty, 0), at: d.at, diff: diffLines(JSON.parse(tx.items_json), d.lines) }; })() : null,
+    posItemCount: tx.status === 'paid' && tx.pos_bill_json ? posCount(JSON.parse(tx.items_json), JSON.parse(tx.pos_bill_json)) : null,
+    posDraft: tx.status === 'awaiting_counter' && tx.pos_draft_json ? (() => { const d = JSON.parse(tx.pos_draft_json); return { total: d.amount, itemCount: posCount(JSON.parse(tx.items_json), d.lines), at: d.at, diff: diffLines(JSON.parse(tx.items_json), d.lines) }; })() : null,
     refundTotal: tx.status === 'paid' ? db.prepare('SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE transaction_id = ?').get(tx.id).s : 0,
     billEmail: maskEmail(tx.bill_email), billEmailStatus: tx.bill_email_status || null,
     bill: tx.status === 'paid' ? { source: tx.pos_bill_json ? 'pos' : 'brg', total: tx.pos_amount ?? tx.total } : null,
@@ -348,7 +356,7 @@ export function lockSession(ctx, session, { method, acceptChanges = false, buyer
       const c = cur.get(it.sku);
       if (!c || !c.active) { db.prepare('DELETE FROM cart_items WHERE id = ?').run(it.id); continue; }
       const qty = it.qty;
-      db.prepare('UPDATE cart_items SET unit_price=?, promo_min_qty=?, promo_off=?, name=?, qty=? WHERE id=?')
+      db.prepare('UPDATE cart_items SET unit_price=?, promo_min_qty=?, promo_off=?, name=?, qty=?, kg_price=NULL WHERE id=?')
         .run(c.price, c.promo_min_qty, c.promo_off, c.name, qty, it.id);
     }
     const fresh = itemsOf(db, session.id);
@@ -408,13 +416,13 @@ export function lockBasket(ctx, session, { ref, email } = {}) {
   return db.transaction(() => {
     for (const it of items) {
       const c = cur.get(it.sku);
-      if (c && c.active && !it.no_price) db.prepare('UPDATE cart_items SET unit_price=?, promo_min_qty=?, promo_off=?, name=? WHERE id=?').run(c.price, c.promo_min_qty, c.promo_off, c.name, it.id);
+      if (c && c.active && !it.no_price && it.kg_price == null) db.prepare('UPDATE cart_items SET unit_price=?, promo_min_qty=?, promo_off=?, name=? WHERE id=?').run(c.price, c.promo_min_qty, c.promo_off, c.name, it.id);
     }
     const fresh = itemsOf(db, session.id); // mặt hàng ngừng bán vẫn nằm trong giỏ để Dsmart POS quyết định
     const t = totals(fresh);
     const seq = nextCounter(db, session.store_id, 'tx');
     const id = `SG-${session.store_id}-${String(seq).padStart(4, '0')}`;
-    const snapshot = fresh.map((i) => ({ sku: i.sku, barcode: i.barcode, name: i.name, price: i.unit_price, listPrice: i.list_price || null, noPrice: !!i.no_price, qty: i.qty, discount: lineDiscount(i), ageRestricted: !!i.age_restricted }));
+    const snapshot = fresh.map((i) => ({ sku: i.sku, barcode: i.barcode, name: i.name, price: i.unit_price, listPrice: i.list_price || null, noPrice: !!i.no_price, ...(i.unit ? { unit: i.unit } : {}), ...(i.kg_price != null ? { weighed: true, kgPrice: i.kg_price } : {}), qty: i.qty, discount: lineDiscount(i), ageRestricted: !!i.age_restricted }));
     const ts = nowIso();
     db.prepare(`INSERT INTO transactions(id,session_id,store_id,device_id,cart_code,transfer_content,subtotal,discount,total,method,status,
       check_required,items_json,item_count,age_restricted,created_at,guard_skipped,bill_email) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)

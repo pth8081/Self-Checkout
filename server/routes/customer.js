@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { HttpError, bad, notFound, conflict, nowIso, localDate, randomCode, isEmail } from '../util.js';
 import {
-  getStoreConfig, storeView, createOrResumeSession, sessionView, applyOps, lockSession, lockBasket, finishBasket, unlockSession, abandonSession, txView
+  getStoreConfig, isWeighed, storeView, createOrResumeSession, sessionView, applyOps, lockSession, lockBasket, finishBasket, unlockSession, abandonSession, txView
 } from '../services/core.js';
 import { issueInvoice } from '../services/invoice.js';
 import { prefetchPrices, ensurePrice } from '../services/price-api.js';
@@ -72,7 +72,7 @@ export default async function customerRoutes(app) {
     await ensurePrice(ctx, storeId, n.variants);
     const p = ctx.pos.lookup(storeId, n.variants);
     if (!p) return { found: false };
-    return { found: true, product: { name: p.name, barcode: p.barcode, price: p.price, unit: p.unit, active: !!p.active, inStock: p.stock > 0,
+    return { found: true, product: { name: p.name, barcode: p.barcode, price: p.price, unit: p.unit, weighed: isWeighed(db, storeId, p), active: !!p.active, inStock: p.stock > 0,
       promo: promoLabel(p.promo_min_qty, p.promo_off) } };
   });
 

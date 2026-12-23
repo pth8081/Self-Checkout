@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { makeApp, call, adminLogin, barcodeOf } from './helpers.js';
 import { clearPriceMemory } from '../server/services/price-api.js';
+import { isKgUnit } from '../server/services/pricing.js';
+import { extraOf, cartDiffOf, diffLines, posCount } from '../server/services/bill.js';
 
 const POS = '/api/pos/v1';
 const pos = (app, key, method, path, body) => call(app, method, POS + path, { token: key, body });
@@ -297,5 +299,77 @@ test('báo thanh toán sai dữ liệu (400) không khóa giỏ: khách vẫn s�
   assert.equal((await call(app, 'POST', `/api/c/sessions/${sid}/unlock`)).status, 200); // "Tiếp tục mua sắm" không bị chặn
   assert.equal((await pay({})).status, 200); // tiền đã thu theo mã cũ vẫn ghi nhận
   assert.equal(row().status, 'paid');
+  await app.close(); await p.close();
+});
+
+// ---- Đơn vị tính và hàng cân ký (API giá 1.5) ----
+const PORK = { maHang: '2009990001', tenHang: 'Thịt ba chỉ', maVach: '8934851503897', giaThuong: 160000, giaKhuyenMai: 140000, coKhuyenMai: 1, giaApDung: 140000, donViTinh: 'Kg' };
+const BOX = { ...MILK, coKhuyenMai: 1, giaApDung: 21500, donViTinh: 'Hộp' };
+
+test('đơn vị tính: hàng thường hiện đơn vị; hàng Kg vào giỏ nhưng không cộng vào tạm tính, giữ giá 1 kg', async () => {
+  const { app, p, sid, admin } = await setup({ [BOX.maVach]: BOX, [PORK.maVach]: PORK });
+  const box = (await scan(app, sid, BOX.maVach)).body.results[0].item;
+  assert.deepEqual([box.unit, box.weighed, box.price], ['Hộp', false, 21500]);
+  await scan(app, sid, PORK.maVach);
+  const r = (await scan(app, sid, PORK.maVach)).body; const it = r.results[0].item;
+  assert.deepEqual([it.unit, it.weighed, it.price, it.kgPrice, it.listPrice, it.lineTotal, it.qty, it.noPrice], ['Kg', true, 0, 140000, 160000, 0, 2, false]);
+  assert.equal(r.session.total, 21500);
+  const look = (await call(app, 'GET', `/api/c/products/lookup?storeId=Q7&barcode=${PORK.maVach}`)).body.product;
+  assert.deepEqual([look.price, look.unit, look.weighed], [140000, 'Kg', true]);
+  const t = (await call(app, 'POST', '/api/a/integrations/price-api/test', { token: admin, body: { storeId: 'Q7', barcode: PORK.maVach } })).body;
+  assert.equal(t.row.unit, 'Kg');
+  await app.close(); await p.close();
+});
+
+test('nhận diện đơn vị kg: chỉ đúng kg, không nhầm hàng đóng gói', () => {
+  for (const u of ['Kg', 'KG', ' kg ', 'kg.', 'Kilogram', 'Ký']) assert.equal(isKgUnit(u), true, u);
+  for (const u of ['', null, 'Hộp', '100g', '500g', 'Túi 1kg', '5kg']) assert.equal(isKgUnit(u), false, String(u));
+});
+
+test('hàng cân với Dsmart POS: giỏ gửi giá 1 kg; báo thanh toán số kg lẻ thì bill đúng và không báo khác giỏ', async () => {
+  const { app, p, sid, admin } = await setup({ [BOX.maVach]: BOX, [PORK.maVach]: PORK });
+  const key = (await call(app, 'POST', '/api/a/pos/keys', { token: admin, body: { name: 'POS' } })).body.key;
+  const point = app.ctx.db.prepare("SELECT pos_code c FROM stores WHERE id='Q7'").get().c;
+  await scan(app, sid, BOX.maVach); await scan(app, sid, PORK.maVach); await scan(app, sid, PORK.maVach);
+  const lock = await call(app, 'POST', `/api/c/sessions/${sid}/basket`, { body: { ref: 'Q7-KGKG2345' } });
+  assert.equal(lock.status, 200, JSON.stringify(lock.body)); assert.equal(lock.body.transaction.total, 21500);
+  const g = (await pos(app, key, 'GET', `/baskets/Q7-KGKG2345?pointCode=${point}`)).body;
+  const line = g.items.find((i) => i.sku === PORK.maHang);
+  assert.deepEqual(line, { idx: 2, sku: PORK.maHang, barcode: PORK.maVach, name: PORK.tenHang, qty: 2, unitPrice: 140000, priced: true }); // cấu trúc không đổi
+  const paid = await pos(app, key, 'POST', '/baskets/Q7-KGKG2345/paid', { pointCode: point, posOrderRef: 'KG-1', amount: 126500, method: 'cash', lines: [{ sku: BOX.maHang, qty: 1, lineTotal: 21500 }, { sku: PORK.maHang, qty: 0.75 }] });
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  const tx = app.ctx.db.prepare("SELECT * FROM transactions WHERE cart_code='Q7-KGKG2345'").get();
+  assert.deepEqual([tx.extra_qty, tx.extra_value, tx.less_qty], [0, 0, 0]);
+  const bill = (await call(app, 'GET', `/api/c/transactions/${tx.id}/bill`)).body.bill;
+  assert.equal(bill.lines[1].lineTotal, 105000); assert.equal(bill.adjustment, 0);
+  assert.equal(cartDiffOf(tx).same, true);
+  assert.equal((await call(app, 'GET', `/api/c/sessions/${sid}`)).body.session.transaction.posItemCount, 3);
+  const back = (ref, qty) => pos(app, key, 'POST', '/baskets/Q7-KGKG2345/refund', { pointCode: point, posOrderRef: 'KG-1', refundRef: ref, amount: 10000, lines: [{ sku: PORK.maHang, qty, amount: 10000 }] });
+  assert.equal((await back('R1', 0.55)).status, 200); assert.equal((await back('R2', 0.2)).status, 200); // 0,55 + 0,2 = 0,75
+  assert.equal((await back('R3', 0.1)).status, 409);
+  await app.close(); await p.close();
+});
+
+test('hàng cân: thu ngân thêm 0,75 kg ngoài giỏ thì số lượng thêm là số nguyên; bỏ hẳn hàng cân thì tính là bớt', () => {
+  const cart = [{ barcode: 'A', name: 'A', qty: 2, weighed: true }];
+  assert.deepEqual(extraOf(cart, [{ barcode: 'B', qty: 0.75, lineTotal: 7500 }]), { extraQty: 1, extraValue: 7500, lessQty: 2 });
+  assert.deepEqual(extraOf(cart, [{ barcode: 'A', qty: 3.2, lineTotal: 9 }]), { extraQty: 0, extraValue: 0, lessQty: 0 });
+  // nhãn cân "chưa có giá" (hoặc giỏ có trước bản 6.5): Dsmart POS báo số lẻ thì không coi là khác giỏ
+  const label = [{ barcode: 'L', name: 'L', qty: 1, noPrice: true }];
+  assert.deepEqual(extraOf(label, [{ barcode: 'L', qty: 0.75, lineTotal: 9 }]), { extraQty: 0, extraValue: 0, lessQty: 0 });
+  assert.equal(diffLines(label, [{ barcode: 'L', qty: 0.75 }]).same, true);
+  // số mặt hàng hiện cho khách: 1 hộp + 2 túi hàng cân = 3, dù Dsmart POS báo kg; hàng cân thêm tại quầy tính 1
+  const mix = [{ barcode: 'H', qty: 1 }, ...cart];
+  assert.equal(posCount(mix, [{ barcode: 'H', qty: 1 }, { barcode: 'A', qty: 1.1 }, { barcode: 'A', qty: 2.2 }]), 3);
+  assert.equal(posCount(mix, [{ barcode: 'H', qty: 2 }, { barcode: 'Z', qty: 0.3 }]), 3);
+  // hàng thường vẫn so số lượng như cũ
+  assert.deepEqual(extraOf(mix, [{ barcode: 'H', qty: 3, lineTotal: 30 }, { barcode: 'A', qty: 1, lineTotal: 1 }]), { extraQty: 2, extraValue: 20, lessQty: 0 });
+});
+
+test('chi nhánh luồng cũ (BRG tự thu tiền): hàng Kg vẫn tính giá như trước để không thu thiếu', async () => {
+  const { app, p, sid } = await setup({ [PORK.maVach]: PORK });
+  app.ctx.db.prepare("UPDATE store_config SET checkout_mode='classic' WHERE store_id='Q7'").run();
+  const it = (await scan(app, sid, PORK.maVach)).body.results[0].item;
+  assert.deepEqual([it.weighed, it.price], [false, 140000]);
   await app.close(); await p.close();
 });

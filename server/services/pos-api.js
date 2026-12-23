@@ -39,7 +39,7 @@ function inScope(scope, tx) { if (scope.storeId && scope.storeId !== tx.store_id
 /** Dữ liệu giỏ hàng trả cho Dsmart POS: các mặt hàng đã chốt giá (Dsmart POS tự tính lại theo giá và khuyến mãi của Dsmart POS). */
 export function cartForPos(tx) {
   const items = JSON.parse(tx.items_json).map((i) => ({
-    sku: i.sku, barcode: i.barcode, name: i.name, qty: i.qty, unitPrice: i.price, discount: i.discount || 0, lineTotal: i.price * i.qty - (i.discount || 0)
+    sku: i.sku, barcode: i.barcode, name: i.name, qty: i.qty, unitPrice: i.kgPrice ?? i.price, discount: i.discount || 0, lineTotal: i.price * i.qty - (i.discount || 0)
   }));
   return {
     code: tx.cart_code, transactionId: tx.id, storeId: tx.store_id, status: tx.status, posStatus: tx.pos_status, posOrderRef: tx.pos_order_ref,
@@ -100,7 +100,7 @@ function lineNamer(db, tx) {
 function itemResolver(db, tx) {
   const cart = JSON.parse(tx.items_json);
   const cache = db.prepare('SELECT sku, barcode, name, price FROM product_cache WHERE store_id = ? AND (sku = ? OR barcode = ?)');
-  const fromCart = (c) => ({ sku: c.sku, barcode: String(c.barcode), name: c.name, price: c.noPrice ? 0 : c.price, known: true });
+  const fromCart = (c) => ({ sku: c.sku, barcode: String(c.barcode), name: c.name, price: c.noPrice ? 0 : c.kgPrice ?? c.price, known: true });
   const find = (key) => {
     const k = String(key);
     const c = cart.find((i) => String(i.sku) === k || String(i.barcode) === k);
@@ -252,7 +252,7 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
     }
     audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'payment.collected', entity: 'transaction', entityId: tx.id,
       data: { source: 'pos', method: txMethod, payments: pays.length > 1 ? pays : undefined, amount, posOrderRef: ref, invoiceNo, cashier } });
-    if (differs) audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.amount_differs', entity: 'transaction', entityId: tx.id, data: { brgTotal: tx.total, posAmount: amount, suspicious: amount < tx.total * 0.5 || amount > tx.total * 2 + 100000 } });
+    if (differs) audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.amount_differs', entity: 'transaction', entityId: tx.id, data: { brgTotal: tx.total, posAmount: amount, suspicious: amount < tx.total * 0.5 || (amount > tx.total * 2 + 100000 && !JSON.parse(tx.items_json).some((i) => i.weighed)) /* tạm tính không gồm hàng cân */ } });
     if (tx.guard_skipped) {
       if (late) db.prepare(`UPDATE transactions SET exit_status='exited', exited_at=?, exited_by='SYSTEM', exited_gate='Không có bảo vệ' WHERE id=?`).run(ts, tx.id);
       else markExited(db, db.prepare('SELECT * FROM transactions WHERE id = ?').get(tx.id), { id: 'SYSTEM' }, 'Không có bảo vệ');
@@ -380,7 +380,7 @@ export function basketStatus(ctx, scope, code, query = {}) {
   if (!tx || (scope.storeId && scope.storeId !== tx.store_id)) throw notFound('BASKET_NOT_FOUND', 'Chưa thấy giỏ này. Điện thoại khách có thể đang mất mạng, hãy thử lại sau vài giây'); // giỏ của chi nhánh khác cũng 404: không lộ mã giỏ có thật (giống các lệnh paid, refund, invoice)
   const st = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id);
   if (!st?.pos_code || st.pos_code.toLowerCase() !== point.toLowerCase()) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
-  const items = JSON.parse(tx.items_json).map((i, n) => ({ idx: n + 1, sku: i.noPrice ? null : i.sku, barcode: i.barcode, name: i.noPrice ? null : i.name, qty: i.qty, unitPrice: i.noPrice ? null : i.price, priced: !i.noPrice }));
+  const items = JSON.parse(tx.items_json).map((i, n) => ({ idx: n + 1, sku: i.noPrice ? null : i.sku, barcode: i.barcode, name: i.noPrice ? null : i.name, qty: i.qty, unitPrice: i.noPrice ? null : i.kgPrice ?? i.price, priced: !i.noPrice }));
   return { code: tx.cart_code, pointCode: st.pos_code, transactionId: tx.id, status: tx.status, reason: tx.cancel_reason || undefined, posOrderRef: tx.pos_order_ref,
     createdAt: tx.created_at, itemCount: tx.item_count, total: tx.total, items, paidAmount: tx.pos_amount, billStored: !!tx.pos_bill_json };
 }
@@ -419,11 +419,12 @@ export function basketRefund(ctx, scope, code, body = {}) {
     // Không hoàn quá số lượng đã bán của từng mặt hàng (tính cả các lần hoàn trước). Mặt hàng không có trong đơn đã bán thì chỉ bị giới hạn bởi số tiền.
     const soldRows = tx.pos_bill_json ? JSON.parse(tx.pos_bill_json) : JSON.parse(tx.items_json);
     const sold = new Map(); for (const r of soldRows) sold.set(String(r.barcode ?? r.sku), (sold.get(String(r.barcode ?? r.sku)) || 0) + Number(r.qty));
+    const noKg = new Set(tx.pos_bill_json ? [] : soldRows.filter((r) => r.weighed).map((r) => String(r.barcode))); // hàng cân mà Dsmart POS không gửi lines: chỉ biết số túi, không so được số kg
     const back = new Map(); for (const r of db.prepare('SELECT lines_json FROM refunds WHERE transaction_id = ? AND lines_json IS NOT NULL').all(tx.id)) for (const l of JSON.parse(r.lines_json)) back.set(String(l.barcode ?? l.sku), (back.get(String(l.barcode ?? l.sku)) || 0) + Number(l.qty));
     const now = new Map(); for (const l of lines) now.set(String(l.barcode), (now.get(String(l.barcode)) || 0) + l.qty);
     if (lines.reduce((a, l) => a + l.amount, 0) !== amount) throw bad('BAD_LINES', 'Tổng amount của các dòng hoàn phải bằng amount của lệnh hoàn');
     for (const [k] of now) if (!sold.has(k)) throw bad('BAD_LINES', 'Có mặt hàng không nằm trong đơn đã bán');
-    for (const [k, q] of now) if (q + (back.get(k) || 0) > sold.get(k) && !db.prepare('SELECT 1 FROM refunds WHERE transaction_id = ? AND ref = ?').get(tx.id, refundRef)) throw conflict('REFUND_TOO_LARGE', 'Số lượng hoàn vượt số lượng đã bán của mặt hàng này', { barcode: k });
+    for (const [k, q] of now) if (!noKg.has(k) && q + (back.get(k) || 0) > sold.get(k) + 1e-6 && !db.prepare('SELECT 1 FROM refunds WHERE transaction_id = ? AND ref = ?').get(tx.id, refundRef)) throw conflict('REFUND_TOO_LARGE', 'Số lượng hoàn vượt số lượng đã bán của mặt hàng này', { barcode: k });
   }
   const done = db.prepare('SELECT * FROM refunds WHERE transaction_id = ? AND ref = ?').get(tx.id, refundRef);
   const sum = () => db.prepare('SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE transaction_id = ?').get(tx.id).s;
@@ -462,7 +463,7 @@ export function basketUpdate(ctx, scope, code, body = {}) {
     if (!Array.isArray(body.changes) || !body.changes.length || body.changes.length > 300) throw bad('BAD_CHANGES', 'changes là danh sách 1 đến 300 dòng');
     const find = itemResolver(db, tx);
     const cur = new Map(); const order = [];
-    for (const i of JSON.parse(tx.items_json)) { const k = String(i.barcode); if (!cur.has(k)) order.push(k); cur.set(k, { ...find(k), name: i.name, qty: (cur.get(k)?.qty || 0) + i.qty }); }
+    for (const i of JSON.parse(tx.items_json)) { const k = String(i.barcode); if (!cur.has(k)) order.push(k); cur.set(k, { ...find(k), name: i.name, weighed: !!i.weighed, qty: (cur.get(k)?.qty || 0) + i.qty }); }
     body.changes.forEach((c, n) => {
       const key = lineKey(c); const q = Number(c?.qty);
       if (!key || !Number.isInteger(q) || q <= 0 || q > 99999 || !['add', 'remove'].includes(c?.op)) throw bad('BAD_CHANGES', `Dòng ${n + 1} không hợp lệ: cần sku (SKU_ID), qty là số nguyên dương, op là "add" hoặc "remove"`);
@@ -471,7 +472,7 @@ export function basketUpdate(ctx, scope, code, body = {}) {
       const x = cur.get(it.barcode); x.qty = Math.max(0, x.qty + (c.op === 'add' ? q : -q));
     });
     lines = order.map((k) => cur.get(k)).filter((x) => x.qty > 0)
-      .map((x) => ({ sku: x.sku, barcode: x.barcode, name: x.name, qty: x.qty, unitPrice: x.price, discount: 0, lineTotal: x.price * x.qty, estimated: true }));
+      .map((x) => ({ sku: x.sku, barcode: x.barcode, name: x.name, qty: x.qty, unitPrice: x.price, discount: 0, lineTotal: x.weighed ? 0 : x.price * x.qty /* hàng cân: chưa biết số kg */, estimated: true }));
     if (!lines.length) throw bad('EMPTY_ORDER', 'Sau khi áp dụng thay đổi đơn không còn mặt hàng nào. Nếu hủy cả đơn hãy gọi lệnh hủy (cancelled)');
   } else {
     if (body.lines === undefined || body.lines === null) throw bad('BAD_LINES', 'Cần changes (khuyên dùng: sku, qty, op) hoặc lines (toàn bộ dòng đơn đang tính trên Dsmart POS)');

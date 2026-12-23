@@ -25,6 +25,7 @@ Khi khách quét mã vạch, hệ thống tra giá qua API giá của đối tá
 - Giá hiện trên điện thoại là **tạm tính**; Dsmart POS tính lại khi thu tiền.
 - Hàng có khuyến mại hiện giá gốc gạch ngang kèm giá khuyến mại.
 - API không trả lời hoặc lỗi: dùng giá đã lưu gần nhất; chưa có thì mặt hàng vào giỏ ở dạng **"Chưa có giá"** (không tính vào tạm tính, thu ngân tính đủ). Mã không có giá (`404`) ghi vào trang **Mã không tìm thấy**.
+- **Đơn vị tính** (Hộp, Gói, Kg...) hiện cạnh đơn giá. Mặt hàng có đơn vị **Kg** là hàng cân ký: vẫn vào giỏ, hiện giá 1 kg và "Tính tại quầy", không cộng vào tạm tính; thu ngân cân và Dsmart POS tính tiền.
 - Khóa sai hoặc chưa được cấp quyền: thẻ hiện cảnh báo "Lần tra giá lỗi gần nhất".
 
 ## Link hóa đơn điện tử và link giao dịch
