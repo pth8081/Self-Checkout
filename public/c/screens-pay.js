@@ -3,6 +3,7 @@
 import { html, useState, useEffect, useRef, Header, Icon, QR, Banner, Pill, Spinner, Loading, ErrorBox, Empty, Field, Switch, Sheet, Confirm, go, fmt, toast, usePoll, useAsync, copyText, ApiError } from '/shared/lib.js';
 import { api, lock, unlock, cartView, refreshSession, resetSession, getState, setState, local, deviceId } from './store.js';
 import { ChangesSheet } from './screens-scan.js';
+import { Survey } from './survey.js';
 
 const METHODS = [
   { id: 'cash', icon: 'cash', title: 'Tiền mặt tại quầy', text: 'Đưa mã giỏ hàng cho nhân viên', key: 'cash' },
@@ -202,11 +203,6 @@ export function Receipt({ s, store, onDone }) {
 
 export function Done({ s, onClose }) {
   const tx = s.session?.transaction || getState().receipt?.tx;
-  const [stars, setStars] = useState(tx?.rating || 0);
-  async function rate(n) {
-    setStars(n);
-    try { await api.post(`/transactions/${tx.id}/rating`, { stars: n }); toast('Cảm ơn bạn đã đánh giá', 'ok'); } catch (e) { toast(e.message, 'err'); }
-  }
   return html`<div style="display:flex;flex-direction:column;flex:1"><${Header} title="Hoàn tất"/>
     <div class="page" style="align-items:center;text-align:center;justify-content:center;gap:20px">
       <div class="ico-tile green lg"><${Icon} name="check"/></div>
@@ -216,10 +212,9 @@ export function Done({ s, onClose }) {
         <div class="row"><span class="muted grow">Cách trả</span><b>${fmt.method(tx.method)}</b></div>
         ${(tx.posInvoiceNo || tx.invoice?.number) && html`<div class="row"><span class="muted grow">Số hóa đơn</span><b class="num">${tx.posInvoiceNo || tx.invoice.number}</b></div>`}</div>`}
       <p class="muted">Hóa đơn điện tử ${(tx?.invoice?.email || tx?.buyer?.email) ? `sẽ gửi về ${tx.invoice?.email || tx.buyer.email}` : 'có thể nhận qua email trong mục Hóa đơn'}.</p>
-      ${tx && html`<div class="stack" style="align-items:center"><b class="small">Trải nghiệm hôm nay thế nào?</b>
-        <div class="row" style="justify-content:center;gap:6px" role="radiogroup" aria-label="Đánh giá">${[1, 2, 3, 4, 5].map((n) => html`<button class="iconbtn" style=${`background:transparent;color:${n <= stars ? 'var(--orange)' : 'var(--line)'}`} role="radio" aria-checked=${n <= stars} aria-label=${`${n} sao`} onClick=${() => rate(n)}><svg class="ic" viewBox="0 0 24 24" style=${`width:34px;height:34px;fill:${n <= stars ? 'currentColor' : 'none'}`}><path d="M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5L12 16.3 7 19l1.1-5.5L4 9.7 9.6 9z"/></svg></button>`)}</div></div>`}
     </div>
-    <div class="bar-bottom"><div class="in">${tx && html`<button class="btn primary" onClick=${() => go(`/invoice/${tx.id}`)}>Xem hóa đơn</button>`}<button class="btn txt" onClick=${onClose}>Đóng</button></div></div></div>`;
+    <div class="bar-bottom"><div class="in">${tx && html`<button class="btn primary" onClick=${() => go(`/invoice/${tx.id}`)}>Xem hóa đơn</button>`}<button class="btn txt" onClick=${onClose}>Đóng</button></div></div>
+    ${tx && tx.status === 'paid' && html`<${Survey} key=${tx.id} tx=${tx} storeName=${tx.storeName || s.receipt?.storeName || s.store?.name || 'siêu thị'}/>`}</div>`;
 }
 
 export function Invoice({ id }) {
