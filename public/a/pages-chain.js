@@ -1,6 +1,6 @@
 // Các trang quản trị: tổng quan, chi nhánh, tích hợp, báo cáo, tài khoản, nhật ký.
 import { html, useState, useEffect, useMemo, useAsync, fmt, go, toast, Sheet, Switch, Field, Spinner, QR, copyText, saveBlob, todayStr } from '/shared/lib.js';
-import { api, S, passkeyCreate, ROLE_VI, STAFF_ROLES, BIN_NOTE, PAY_SOURCE, isPos, noGuard, cfgOf, PageHead, Tile, Async, BarChart, StoreBar, useBusy, useDebounced, dm, addDays, actionLabel, ACTOR_VI, auditDetail, Icon, Pill, Banner, Empty, Confirm, ErrorBox } from '/a/common.js';
+import { api, S, passkeyCreate, ROLE_VI, STAFF_ROLES, BIN_NOTE, PAY_SOURCE, isPos, noGuard, cfgOf, PageHead, Tabs, Fold, Tile, Async, BarChart, StoreBar, useBusy, useDebounced, dm, addDays, actionLabel, ACTOR_VI, auditDetail, Icon, Pill, Banner, Empty, Confirm, ErrorBox } from '/a/common.js';
 
 // ============================== A01 Tổng quan chuỗi ==============================
 export function Overview({ stores, setStoreId }) {
@@ -17,9 +17,9 @@ export function Overview({ stores, setStoreId }) {
         else if (pa.okAt) warns.push(html`<${Banner} key="price" tone="ok" icon="check" title="Tra giá (API đối tác): đang hoạt động">Lần tra giá thành công gần nhất: ${pa.okMinutesAgo < 1 ? 'vừa xong' : `${pa.okMinutesAgo} phút trước`}.<//>`);
         else warns.push(html`<${Banner} key="price" tone="info" icon="info" title="Tra giá (API đối tác): đã bật">Chưa có lần tra giá nào từ khi máy chủ khởi động.<//>`);
       }
-      if (al.pendingInvoices > 0) warns.push(html`<${Banner} key="inv" icon="receipt" title=${`${al.pendingInvoices} hóa đơn điện tử đang treo`}>Vào mục Tích hợp để thử xuất lại.<//>`);
+      if (al.pendingInvoices > 0) warns.push(html`<${Banner} key="inv" icon="receipt" title=${`${al.pendingInvoices} hóa đơn điện tử đang treo`}>Vào Tích hợp, tab Chuyển khoản & hóa đơn để thử xuất lại.<//>`);
       if (al.held > 0) warns.push(html`<${Banner} key="held" tone="err" title=${`${al.held} ca đang chờ quản lý xử lý`}>Khách đang chờ ở cổng. Mở chi nhánh để cho qua hoặc từ chối.<//>`);
-      return html`
+      return html`<${Tabs} label="Tổng quan chuỗi" tabs=${[{ id: 'so-lieu', label: 'Số liệu hôm nay', body: html`
       <div class="tiles">
         <${Tile} k="Giao dịch hôm nay" v=${fmt.num(d.tiles.transactions)}/>
         <${Tile} k="Doanh thu hôm nay" v=${fmt.money(d.tiles.revenue)}/>
@@ -28,16 +28,16 @@ export function Overview({ stores, setStoreId }) {
       </div>
       ${warns.length > 0 && html`<div class="stack">${warns}</div>`}
       <div class="card"><h2>Doanh thu 7 ngày</h2>
-        <${BarChart} data=${d.revenue7.map((x) => ({ label: dm(x.date), value: x.revenue, hl: x.date === d.date }))} title="Doanh thu 7 ngày gần nhất"/></div>
+        <${BarChart} data=${d.revenue7.map((x) => ({ label: dm(x.date), value: x.revenue, hl: x.date === d.date }))} title="Doanh thu 7 ngày gần nhất"/></div>` }, { id: 'chi-nhanh', label: 'Từng chi nhánh', count: d.stores.length, body: html`
       <div class="card"><h2>Chi nhánh</h2>
         <div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th>Trạng thái</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th><th class="r">Tỷ lệ lệch</th><th>Độ trễ Dsmart POS</th></tr></thead>
-          <tbody>${d.stores.map((s) => html`<tr class="click" key=${s.id} tabindex="0" onClick=${() => { setStoreId(s.id); go('/today'); }} onKeyDown=${(e) => e.key === 'Enter' && (setStoreId(s.id), go('/today'))}>
-            <td><b>${s.name}</b><div class="sub">${s.id}</div>${(isPos(cfgOf(stores, s.id)) || noGuard(cfgOf(stores, s.id))) && html`<div class="tags">${isPos(cfgOf(stores, s.id)) && html`<span class="tag">Dsmart POS</span>`}${noGuard(cfgOf(stores, s.id)) && html`<span class="tag warn">Không bảo vệ</span>`}</div>`}</td>
+          <tbody>${d.stores.map((s) => html`<tr class="click fold" key=${s.id} tabindex="0" onClick=${() => { setStoreId(s.id); go('/today'); }} onKeyDown=${(e) => e.key === 'Enter' && (setStoreId(s.id), go('/today'))}>
+            <td><b>${s.name}</b><div class="sub">${s.id}</div>${(isPos(cfgOf(stores, s.id)) || noGuard(cfgOf(stores, s.id))) && html`<div class="tags">${isPos(cfgOf(stores, s.id)) && html`<span class="tag">Dsmart POS</span>`}${noGuard(cfgOf(stores, s.id)) && html`<span class="tag warn">Không bảo vệ</span>`}</div>`}<${Fold} name=${s.name} sum=${html`${s.enabled ? html`<${Pill} tone="ok">Đang bật<//>` : html`<${Pill}>Đang tắt<//>`}<b>${fmt.money(s.revenue)}</b><span>${fmt.num(s.tx)} giao dịch</span>${s.posStale && html`<${Pill} tone="warn">Chậm ${s.posLagMinutes} phút<//>`}`}/></td>
             <td>${s.enabled ? html`<${Pill} tone="ok">Đang bật<//>` : html`<${Pill}>Đang tắt<//>`}</td>
             <td class="r">${fmt.num(s.tx)}</td><td class="r">${fmt.money(s.revenue)}</td>
             <td class="r">${s.mismatchRate == null ? '–' : fmt.pct(s.mismatchRate)}</td>
             <td>${s.posLagMinutes == null ? html`<${Pill}>Chưa đồng bộ<//>` : s.posStale ? html`<${Pill} tone="warn">Chậm ${s.posLagMinutes} phút<//>` : html`<span>${s.posLagMinutes} phút</span>`}</td></tr>`)}</tbody></table></div>
-        <div class="hint">Bấm vào một dòng để xem chi tiết chi nhánh đó.</div></div>`;
+        <div class="hint">Bấm vào một dòng để xem chi tiết chi nhánh đó.</div></div>` }]}/>`;
     }}<//></div>`;
 }
 
@@ -204,7 +204,7 @@ export function Stores({ me, reloadStores, setStoreId }) {
       <button class="btn sm primary" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${18}/>Thêm chi nhánh</button>`}<//>
     ${!chain && html`<${Banner} tone="info" icon="lock" title="Chỉ xem">Các nút bên dưới bị khóa. Hãy nhờ quản trị chuỗi nếu cần đổi cách thu tiền hoặc bảo vệ cổng ra.<//>`}
     ${msg && html`<${Banner} tone="err" title="Chưa lưu được"><span role="alert">${msg.message}</span>
-      ${msg.code === 'NO_POS_KEY' && html`<div style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations')}><${Icon} name="link" size=${18}/>Đi tới mục Tích hợp để tạo khóa</button></div>`}
+      ${msg.code === 'NO_POS_KEY' && html`<div style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations?tab=dsmart')}><${Icon} name="link" size=${18}/>Đi tới mục Tích hợp để tạo khóa</button></div>`}
       ${msg.code === 'CARTS_PENDING' && html`<div style="margin-top:8px"><button class="btn sm line" onClick=${() => { if (msg.storeId) setStoreId(msg.storeId); go('/transactions'); }}>Xem giao dịch</button></div>`}<//>`}
     <${Async} state=${st}>${(d) => html`<div class="card">
       <div class="toolbar" style="margin-bottom:10px"><input class="input sm grow" style="max-width:340px;min-width:min(240px,100%);flex:1 1 240px" type="search" placeholder="Tìm chi nhánh theo tên, mã, địa chỉ, mã điểm" aria-label="Tìm chi nhánh" value=${q} onInput=${(e) => setQ(e.target.value)}/>
@@ -220,8 +220,8 @@ export function Stores({ me, reloadStores, setStoreId }) {
         const dis = !chain || !!busyKey;
         const sw = (key, checked, path, body, label, extra = {}) => html`<${Switch} checked=${checked} disabled=${dis || extra.off} label=${`${label} ${s.name}`} onChange=${(v) => toggle(`${s.id}${key}`, path, body(v))}/>`;
         const mute = (node) => (pos ? html`<span class="soon">${node}<span class="soonlbl">Dùng Dsmart POS</span></span>` : node);
-        return html`<tr key=${s.id}><td><div class="storecell"><div class="grow"><b>${s.name}</b><div class="sub">${s.id}${s.posCode ? ` · ${s.posCode}` : ''}${compact ? '' : ` · ${s.address || 'Chưa có địa chỉ'}`}</div></div>
-            <button class="btn sm line qrbtn" onClick=${() => setQr(s)} title="Mã QR dán cổng vào" aria-label=${`Mã QR dán cổng vào ${s.name}`}><${Icon} name="qr" size=${18}/><span class="qrlbl">Mã QR</span></button></div></td>
+        return html`<tr class="fold" key=${s.id}><td><div class="storecell"><div class="grow"><b>${s.name}</b><div class="sub">${s.id}${s.posCode ? ` · ${s.posCode}` : ''}${compact ? '' : ` · ${s.address || 'Chưa có địa chỉ'}`}</div></div>
+            <button class="btn sm line qrbtn" onClick=${() => setQr(s)} title="Mã QR dán cổng vào" aria-label=${`Mã QR dán cổng vào ${s.name}`}><${Icon} name="qr" size=${18}/><span class="qrlbl">Mã QR</span></button></div><${Fold} name=${s.name} sum=${html`${s.enabled ? html`<${Pill} tone="ok">Đang bật<//>` : html`<${Pill}>Đang tắt<//>`}<span>${basket ? 'Giỏ QR cho Dsmart POS' : PAY_SOURCE[s.config.paymentSource || 'manual']}</span>`}/></td>
           <td class="tc">${sw('e', s.enabled, `/stores/${s.id}`, (v) => ({ enabled: v }), 'Bật Scan & Checkout')}</td>
           <td class="tc">${sw('m', basket, `/stores/${s.id}/config`, (v) => ({ checkoutMode: v ? 'basket' : 'classic' }), 'Giỏ QR cho Dsmart POS')}</td>
           <td><select class="input sm" style="width:auto;min-width:175px" value=${basket ? 'pos' : (s.config.paymentSource || 'manual')} disabled=${dis || basket} aria-label=${`Thu tiền ${s.name}`}
@@ -266,7 +266,7 @@ function PosCard({ d, reload }) {
       <tbody>${d.pos.stores.map((s) => {
         const v = vals[s.id] ?? s.staleLimit;
         const code = codes[s.id] ?? s.posCode ?? '';
-        return html`<tr key=${s.id}><td><b>${s.name}</b><div class="sub">${s.id}</div></td>
+        return html`<tr class="fold" key=${s.id}><td><b>${s.name}</b><div class="sub">${s.id}</div><${Fold} name=${s.name} sum=${html`<span>${s.posCode ? `Mã điểm ${s.posCode}` : 'Chưa có mã điểm'}</span>${!s.basket && s.stale ? html`<${Pill} tone="warn">Chậm ${s.lagMinutes} phút<//>` : html`<span>${s.lastSync ? `Đồng bộ ${fmt.when(s.lastSync)}` : 'Chưa đồng bộ'}</span>`}`}/></td>
           <td><div class="row"><input class="input sm" maxlength="40" value=${code} placeholder="Chưa nhập" aria-label=${`Mã điểm ${s.name}`} onInput=${(e) => setCodes({ ...codes, [s.id]: e.target.value })}/>
             <button class="btn sm line" disabled=${busy || code.trim() === (s.posCode || '')} onClick=${() => saveCode(s)}>Lưu</button></div></td>
           <td>${s.lastSync ? fmt.when(s.lastSync) : 'Chưa đồng bộ'}</td>
@@ -709,16 +709,16 @@ export function Integrations({ stores, reloadStores }) {
   return html`<div class="stack-lg"><${PageHead} title="Tích hợp" sub="Giám sát và cấu hình Dsmart POS, chuyển khoản QR và hóa đơn điện tử."/>
     <${Async} state=${st}>${(d) => html`
       ${d.note && html`<${Banner} tone=${d.isProd ? 'warn' : 'info'} icon="info" title=${d.isProd ? 'Nguồn giá: file CSV' : 'Đang chạy bản giả lập'}>${d.note}<//>`}
-      <${PosCard} d=${d} reload=${async () => { await st.reload(); reloadStores?.(); }}/>
-      <${PosApiCard} d=${d} stores=${stores} reload=${st.reload}/>
-      <${PosLinkCard}/>
-      <${PointsCard} onChanged=${reloadStores}/>
-      <${PriceApiCard} stores=${stores}/>
-      <${EmailCard}/>
-      <${RetentionCard}/>
-      <${EraseCard}/>
-      ${d.hasClassicStores && html`<div class="two"><${TransferCard} stores=${stores}/><${InvoiceCard} d=${d} reload=${st.reload}/></div>`}
-      ${!d.isProd && html`<${DevTools} stores=${stores}/>`}`}<//></div>`;
+      <${Tabs} label="Nhóm tích hợp" tabs=${[
+        { id: 'dsmart', label: 'Dsmart POS', body: html`<${PosApiCard} d=${d} stores=${stores} reload=${st.reload}/><${PosLinkCard}/>` },
+        { id: 'gia', label: 'API giá bán', count: d.priceApi?.enabled && d.priceApi.error ? '!' : null, tone: 'err', body: html`<${PriceApiCard} stores=${stores}/>` },
+        { id: 'ton-kho', label: 'Giá & tồn kho', count: d.pos.stores.filter((s) => s.stale).length || null, tone: 'warn', body: html`<${PosCard} d=${d} reload=${async () => { await st.reload(); reloadStores?.(); }}/>` },
+        { id: 'ma-diem', label: 'Mã điểm', body: html`<${PointsCard} onChanged=${reloadStores}/>` },
+        { id: 'email', label: 'Email', body: html`<${EmailCard}/>` },
+        { id: 'du-lieu', label: 'Dữ liệu khách', body: html`<${RetentionCard}/><${EraseCard}/>` },
+        d.hasClassicStores && { id: 'thu-tien', label: 'Chuyển khoản & hóa đơn', count: d.einvoice.pending || null, tone: 'warn', body: html`<div class="two"><${TransferCard} stores=${stores}/><${InvoiceCard} d=${d} reload=${st.reload}/></div>` },
+        !d.isProd && { id: 'thu-nghiem', label: 'Thử nghiệm', body: html`<${DevTools} stores=${stores}/>` }
+      ]}/>`}<//></div>`;
 }
 
 // ============================== A04 Báo cáo ==============================
@@ -748,11 +748,10 @@ export function Reports({ me, stores }) {
       return html`
       <div class="tiles"><${Tile} k="Giao dịch" v=${fmt.num(d.totals.tx)}/><${Tile} k="Doanh thu" v=${fmt.money(d.totals.revenue)}/>${other && html`<${Tile} k="Thu khác (thẻ, ví…)" v=${fmt.money(d.totals.other)}/>`}
         ${ng ? html`<${Tile} k="Giao dịch có hàng thêm" v=${fmt.num(d.totals.extraTx)}/><${Tile} k="Tỷ lệ có hàng thêm" v=${fmt.pct(d.totals.extraRate)}/><${Tile} k="Giá trị hàng thêm" v=${fmt.money(d.totals.extraValue)}/>` : html`<${Tile} k="Lượt kiểm tra" v=${fmt.num(d.totals.checks)}/><${Tile} k="Chênh lệch" v=${fmt.num(d.totals.mismatches)}/><${Tile} k="Tỷ lệ chênh lệch" v=${fmt.pct(d.totals.mismatchRate)}/>`}</div>
-      <div class="card"><h2>Doanh thu theo ngày</h2><${BarChart} data=${d.rows.map((r) => ({ label: dm(r.date), value: r.revenue, hl: r.date === todayStr() }))}/></div>
-      <div class="card"><h2>Chi tiết theo ngày</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Ngày</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th><th class="r">Tiền mặt</th><th class="r">Chuyển khoản</th>${other && html`<th class="r">Khác</th>`}${ng ? html`<th class="r">Có hàng thêm</th><th class="r">Giá trị hàng thêm</th>` : html`<th class="r">Lượt kiểm tra</th><th class="r">Chênh lệch</th>`}</tr></thead>
-        <tbody>${d.rows.map((r) => html`<tr key=${r.date}><td>${fmt.dateFull(`${r.date}T12:00:00Z`)}</td><td class="r">${fmt.num(r.tx)}</td><td class="r">${fmt.money(r.revenue)}</td><td class="r">${fmt.money(r.cash)}</td><td class="r">${fmt.money(r.transfer)}</td>${other && html`<td class="r">${fmt.money(r.other)}</td>`}${ng ? html`<td class="r">${fmt.num(r.extraTx)}</td><td class="r">${fmt.money(r.extraValue)}</td>` : html`<td class="r">${fmt.num(r.checks)}</td><td class="r">${fmt.num(r.mismatches)}</td>`}</tr>`)}</tbody>
+      <${Tabs} label="Báo cáo" tabs=${[{ id: 'bieu-do', label: 'Biểu đồ', body: html`<div class="card"><h2>Doanh thu theo ngày</h2><${BarChart} data=${d.rows.map((r) => ({ label: dm(r.date), value: r.revenue, hl: r.date === todayStr() }))}/></div>` }, { id: 'chi-tiet', label: 'Chi tiết theo ngày', body: html`<div class="card"><h2>Chi tiết theo ngày</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Ngày</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th><th class="r">Tiền mặt</th><th class="r">Chuyển khoản</th>${other && html`<th class="r">Khác</th>`}${ng ? html`<th class="r">Có hàng thêm</th><th class="r">Giá trị hàng thêm</th>` : html`<th class="r">Lượt kiểm tra</th><th class="r">Chênh lệch</th>`}</tr></thead>
+        <tbody>${d.rows.map((r) => html`<tr class="fold" key=${r.date}><td>${fmt.dateFull(`${r.date}T12:00:00Z`)}<${Fold} name=${fmt.dateFull(`${r.date}T12:00:00Z`)} sum=${html`<b>${fmt.money(r.revenue)}</b><span>${fmt.num(r.tx)} giao dịch</span>`}/></td><td class="r">${fmt.num(r.tx)}</td><td class="r">${fmt.money(r.revenue)}</td><td class="r">${fmt.money(r.cash)}</td><td class="r">${fmt.money(r.transfer)}</td>${other && html`<td class="r">${fmt.money(r.other)}</td>`}${ng ? html`<td class="r">${fmt.num(r.extraTx)}</td><td class="r">${fmt.money(r.extraValue)}</td>` : html`<td class="r">${fmt.num(r.checks)}</td><td class="r">${fmt.num(r.mismatches)}</td>`}</tr>`)}</tbody>
         <tfoot><tr><td>Tổng</td><td class="r">${fmt.num(d.totals.tx)}</td><td class="r">${fmt.money(d.totals.revenue)}</td><td class="r">${fmt.money(d.totals.cash)}</td><td class="r">${fmt.money(d.totals.transfer)}</td>${other && html`<td class="r">${fmt.money(d.totals.other)}</td>`}<td class="r">${ng ? '–' : fmt.num(d.totals.checks)}</td><td class="r">${ng ? '–' : fmt.num(d.totals.mismatches)}</td></tr></tfoot></table></div>
-        <div class="hint">${ng ? 'Chi nhánh này không dùng bảo vệ ở cổng ra nên không có kiểm tra ngẫu nhiên (Không áp dụng).' : `Tỷ lệ chênh lệch = số lần chênh lệch / số giao dịch trong kỳ: ${fmt.pct(d.totals.mismatchRate)}.`}${other ? ' "Khác" là tiền thu bằng thẻ, ví điện tử… do Dsmart POS ghi nhận.' : ''}</div></div>`;
+        <div class="hint">${ng ? 'Chi nhánh này không dùng bảo vệ ở cổng ra nên không có kiểm tra ngẫu nhiên (Không áp dụng).' : `Tỷ lệ chênh lệch = số lần chênh lệch / số giao dịch trong kỳ: ${fmt.pct(d.totals.mismatchRate)}.`}${other ? ' "Khác" là tiền thu bằng thẻ, ví điện tử… do Dsmart POS ghi nhận.' : ''}</div></div>` }]}/>`;
     }}<//></div>`;
 }
 
@@ -914,20 +913,20 @@ export function Users({ me, stores, onMe }) {
   const mine = st.data?.users.find((u) => u.id === me.id);
   return html`<div class="stack-lg"><${PageHead} title="Tài khoản & phân quyền" sub=${me.role === 'chain_admin' ? 'Quản lý quản trị viên và nhân viên của cả chuỗi' : 'Quản lý nhân viên của chi nhánh'}>
       <button class="btn sm primary" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${18}/>Thêm tài khoản</button><//>
-    ${me.role === 'chain_admin' && html`<${SecurityPolicyCard}/>`}
+    <${Tabs} label="Tài khoản và phân quyền" tabs=${[{ id: 'tai-khoan', label: 'Tài khoản', count: st.data?.users.length, body: html`<${Async} state=${st}>${(d) => html`<div class="card"><h2>Tài khoản</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Mã</th><th>Họ tên</th><th>Vai trò</th><th>Chi nhánh</th><th>Trạng thái</th><th></th></tr></thead>
+        <tbody>${d.users.map((u) => html`<tr key=${u.id} class=${`fold ${u.active ? '' : 'dim'}`}><td><b>${u.id}</b><${Fold} name=${u.name} sum=${html`<b>${u.name}</b><span>${ROLE_VI[u.role] || u.role}</span>${!u.active && html`<${Pill} tone="err">Đã khóa<//>`}`}/></td><td>${u.name}${u.username && html`<div class="sub">${u.username}</div>`}${u.email && html`<div class="sub">${u.email}</div>`}</td><td>${ROLE_VI[u.role] || u.role}</td><td>${sname(u.storeId)}</td>
+          <td>${u.active ? html`<${Pill} tone="ok">Hoạt động<//>` : html`<${Pill} tone="err">Đã khóa<//>`} ${u.hasTotp && html`<${Pill} tone="info">2FA<//>`}</td>
+          <td><button class="btn sm line" onClick=${() => setSel(u)} aria-label=${`Quản lý ${u.name}`}>Quản lý</button></td></tr>`)}</tbody></table></div></div>`}<//>` },
+      { id: 'phan-quyen', label: 'Phân quyền', body: html`<${Async} state=${st}>${(d) => html`<div class="card"><h2>Phân quyền theo vai trò</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Chức năng</th><th class="tc">Quản trị chuỗi</th><th class="tc">Quản trị chi nhánh</th><th class="tc">Thu ngân</th><th class="tc">Cổng</th></tr></thead>
+        <tbody>${d.permissions.map((p) => html`<tr class="fold" key=${p.feature}><td class="wrap">${p.feature}<${Fold} name=${p.feature} sum=${html`<span>${['chain_admin', 'branch_admin', 'cashier', 'gate'].filter((r) => p[r]).map((r) => ({ cashier: 'Thu ngân', gate: 'Cổng' }[r] || ROLE_VI[r])).join(', ') || 'Không vai trò nào'}</span>`}/></td>${['chain_admin', 'branch_admin', 'cashier', 'gate'].map((r) => html`<td class="tc" key=${r}>${p[r] ? html`<span class="check" aria-label="Được phép">✓</span>` : html`<span class="dash" aria-label="Không">–</span>`}</td>`)}</tr>`)}</tbody></table></div>
+        <div class="hint">Vai trò "Thu ngân kiêm cổng" có quyền của cả thu ngân và cổng.</div></div>`}<//>` },
+      { id: 'cua-toi', label: 'Bảo mật của tôi', count: me.hasTotp ? null : '!', tone: 'warn', body: html`
     <div class="card"><div class="cardhead"><div class="ico-tile green"><${Icon} name="shield"/></div><div class="grow"><h2>Bảo mật đăng nhập của tôi</h2>
       <div class="small muted">${me.hasTotp ? 'Đang bật: khi đăng nhập cần thêm mã 6 số từ app xác thực.' : 'Chưa bật. Nên bật vì tài khoản quản trị xem được doanh thu và tiền thu.'}</div></div>
       <${Pill} tone=${me.hasTotp ? 'ok' : 'warn'}>${me.hasTotp ? 'Đã bật' : 'Chưa bật'}<//>
       ${mine && !me.hasTotp && html`<button class="btn sm primary" onClick=${() => setSel({ ...mine, auto: true })}>Bật xác thực 2 bước</button>`}
-      ${mine && html`<button class="btn sm line" onClick=${() => setSel(mine)}>Quản lý bảo mật</button>`}</div></div>
-    <${Async} state=${st}>${(d) => html`
-      <div class="card"><h2>Tài khoản</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Mã</th><th>Họ tên</th><th>Vai trò</th><th>Chi nhánh</th><th>Trạng thái</th><th></th></tr></thead>
-        <tbody>${d.users.map((u) => html`<tr key=${u.id} class=${u.active ? '' : 'dim'}><td><b>${u.id}</b></td><td>${u.name}${u.username && html`<div class="sub">${u.username}</div>`}${u.email && html`<div class="sub">${u.email}</div>`}</td><td>${ROLE_VI[u.role] || u.role}</td><td>${sname(u.storeId)}</td>
-          <td>${u.active ? html`<${Pill} tone="ok">Hoạt động<//>` : html`<${Pill} tone="err">Đã khóa<//>`} ${u.hasTotp && html`<${Pill} tone="info">2FA<//>`}</td>
-          <td><button class="btn sm line" onClick=${() => setSel(u)} aria-label=${`Quản lý ${u.name}`}>Quản lý</button></td></tr>`)}</tbody></table></div></div>
-      <div class="card"><h2>Phân quyền theo vai trò</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Chức năng</th><th class="tc">Quản trị chuỗi</th><th class="tc">Quản trị chi nhánh</th><th class="tc">Thu ngân</th><th class="tc">Cổng</th></tr></thead>
-        <tbody>${d.permissions.map((p) => html`<tr key=${p.feature}><td class="wrap">${p.feature}</td>${['chain_admin', 'branch_admin', 'cashier', 'gate'].map((r) => html`<td class="tc" key=${r}>${p[r] ? html`<span class="check" aria-label="Được phép">✓</span>` : html`<span class="dash" aria-label="Không">–</span>`}</td>`)}</tr>`)}</tbody></table></div>
-        <div class="hint">Vai trò "Thu ngân kiêm cổng" có quyền của cả thu ngân và cổng.</div></div>`}<//>
+      ${mine && html`<button class="btn sm line" onClick=${() => setSel(mine)}>Quản lý bảo mật</button>`}</div></div>` },
+      me.role === 'chain_admin' && { id: 'chinh-sach', label: 'Chính sách đăng nhập', body: html`<${SecurityPolicyCard}/>` }]}/>
     ${adding && html`<${AddUser} me=${me} stores=${stores} onClose=${() => setAdding(false)} onDone=${st.reload}/>`}
     ${sel && html`<${ManageUser} me=${me} u=${sel} storeName=${sel.storeId ? sname(sel.storeId) : ''} onClose=${() => setSel(null)} onDone=${st.reload} onMe=${onMe}/>`}
   </div>`;
@@ -954,6 +953,6 @@ export function Audit({ me, stores }) {
       <div class="field grow"><label for="a-q">Tìm</label><input id="a-q" class="input" placeholder="Hành động, mã nhân viên, mã giao dịch" value=${q} onInput=${(e) => setQ(e.target.value)}/></div></div></div>
     <${Async} state=${st}>${() => rows.length === 0 ? html`<${Empty} icon="doc" title="Không có sự kiện phù hợp" text="Thử đổi bộ lọc."/>` : html`
       <div class="card"><div class="tblwrap"><table class="tbl"><thead><tr><th>Thời gian</th><th>Hành động</th><th>Người thực hiện</th><th>Chi nhánh</th><th>Chi tiết</th></tr></thead>
-        <tbody>${rows.map((e) => html`<tr key=${e.id}><td>${fmt.dateTime(e.ts)}</td><td><b>${actionLabel(e.action)}</b>${actionLabel(e.action) === e.action ? '' : html`<div class="sub">${e.action}</div>`}</td>
+        <tbody>${rows.map((e) => html`<tr class="fold" key=${e.id}><td>${fmt.dateTime(e.ts)}<${Fold} name=${fmt.dateTime(e.ts)} sum=${html`<b>${actionLabel(e.action)}</b><span>${ACTOR_VI[e.actorType] || e.actorType}${e.actorId ? ` · ${e.actorId}` : ''}</span>`}/></td><td><b>${actionLabel(e.action)}</b>${actionLabel(e.action) === e.action ? '' : html`<div class="sub">${e.action}</div>`}</td>
           <td>${ACTOR_VI[e.actorType] || e.actorType}${e.actorId ? ` · ${e.actorId}` : ''}</td><td>${e.storeId || '–'}</td><td class="wrap">${e.entityId ? html`<span class="sub">${e.entity} ${e.entityId}</span> ` : ''}${auditDetail(e)}</td></tr>`)}</tbody></table></div></div>`}<//></div>`;
 }

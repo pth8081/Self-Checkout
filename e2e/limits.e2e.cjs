@@ -18,6 +18,7 @@ const fails=[];const ok=(n,c)=>{console.log((c?'OK   ':'FAIL ')+n);if(!c)fails.p
  g=(await api('GET','/api/a/cart-limits',null,AH)).body.global;
  ok('giá trị ngoài khoảng bị từ chối, giữ giá trị cũ',g.lockedMinutes===45);
  // ghi đè riêng một siêu thị
+ await p.click('#tab-sieu-thi');
  await p.fill('[aria-label="Tìm siêu thị"]',s0.id);await sleep(300);
  await p.click('#limits-stores button:has-text("Sửa")');await sleep(500);
  ok('mở trình sửa riêng',await p.isVisible('#limits-store'));

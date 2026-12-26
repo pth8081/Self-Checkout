@@ -1,6 +1,6 @@
 // Trang quản trị "Đánh giá khách hàng": kết quả khảo sát hài lòng sau thanh toán.
 import { html, useState, useAsync, go, fmt, todayStr, saveBlob } from '/shared/lib.js';
-import { api, PageHead, Tile, Async, Empty, Icon, addDays, useBusy } from '/a/common.js';
+import { api, PageHead, Tabs, Fold, Tile, Async, Empty, Icon, addDays, useBusy } from '/a/common.js';
 
 const FIRST = 5; // số nhận xét hiện sẵn
 const meter = (r) => html`<div class="meter" aria-hidden="true"><i style=${`width:${r.rate * 100}%`}></i></div>`;
@@ -34,15 +34,15 @@ export function Feedback({ me, stores }) {
       return html`
       <div class="tiles"><${Tile} k="Tỷ lệ hài lòng" v=${fmt.pct(d.totals.rate)}/><${Tile} k="Lượt đánh giá" v=${fmt.num(d.totals.count)}/><${Tile} k="Chưa hài lòng" v=${fmt.num(d.totals.unsatisfied)}/><${Tile} k="Có nhận xét" v=${fmt.num(d.totals.comments)}/>
         ${d.totals.responseRate !== null && html`<${Tile} k="Đơn có đánh giá" v=${fmt.pct(d.totals.responseRate)}/>`}</div>
-      <div class=${chain ? 'two wide-l' : 'stack-lg'}>
+      <${Tabs} label="Đánh giá khách hàng" tabs=${[{ id: 'tong-hop', label: 'Tổng hợp', body: html`<div class=${chain ? 'two wide-l' : 'stack-lg'}>
         ${chain && html`<div class="card"><h2>Theo chi nhánh</h2><div class="tblwrap"><table class="tbl" id="fb-stores"><thead><tr><th>Chi nhánh</th><th class="r">Đánh giá</th><th class="r">Chưa hài lòng</th><th class="r">Tỷ lệ hài lòng</th></tr></thead>
-          <tbody>${d.byStore.map((r) => html`<tr key=${r.storeId}><td class="wrap"><b>${r.name}</b></td><td class="r">${fmt.num(r.count)}</td><td class="r">${fmt.num(r.unsatisfied)}</td><td class="r"><div class="meterrow">${meter(r)}<b>${fmt.pct(r.rate)}</b></div></td></tr>`)}</tbody>
+          <tbody>${d.byStore.map((r) => html`<tr class="fold" key=${r.storeId}><td class="wrap"><b>${r.name}</b><${Fold} name=${r.name} sum=${html`<b>${fmt.pct(r.rate)}</b><span>${fmt.num(r.count)} đánh giá</span>`}/></td><td class="r">${fmt.num(r.count)}</td><td class="r">${fmt.num(r.unsatisfied)}</td><td class="r"><div class="meterrow">${meter(r)}<b>${fmt.pct(r.rate)}</b></div></td></tr>`)}</tbody>
           ${d.byStore.length > 1 && html`<tfoot class="desk-only"><tr><td>Toàn chuỗi</td><td class="r">${fmt.num(d.totals.count)}</td><td class="r">${fmt.num(d.totals.unsatisfied)}</td><td class="r">${fmt.pct(d.totals.rate)}</td></tr></tfoot>`}</table></div></div>`}
-        <div class="card"><h2>Tỷ lệ hài lòng theo nhóm tuổi</h2><div class="agerows num" id="fb-ages">${d.byAge.map((r) => html`<div key=${r.id}><span>${r.label}</span>${meter(r)}<b>${fmt.pct(r.rate)}</b><span class="muted">${fmt.num(r.count)} lượt</span></div>`)}</div></div></div>
-      <div class="card"><div class="cardhead"><h2>Nhận xét của khách chưa hài lòng</h2>${d.totals.comments > shown.length && html`<span class="small muted">${fmt.num(shown.length)} mới nhất trong ${fmt.num(d.totals.comments)} nhận xét</span>`}</div>
+        <div class="card"><h2>Tỷ lệ hài lòng theo nhóm tuổi</h2><div class="agerows num" id="fb-ages">${d.byAge.map((r) => html`<div key=${r.id}><span>${r.label}</span>${meter(r)}<b>${fmt.pct(r.rate)}</b><span class="muted">${fmt.num(r.count)} lượt</span></div>`)}</div></div></div>` },
+      { id: 'nhan-xet', label: 'Nhận xét', count: d.totals.comments, body: html`<div class="card"><div class="cardhead"><h2>Nhận xét của khách chưa hài lòng</h2>${d.totals.comments > shown.length && html`<span class="small muted">${fmt.num(shown.length)} mới nhất trong ${fmt.num(d.totals.comments)} nhận xét</span>`}</div>
         ${shown.length ? html`<div class="tblwrap"><table class="tbl" id="fb-comments"><thead><tr><th>Thời gian</th>${chain && html`<th>Chi nhánh</th>`}<th>Nhóm tuổi</th><th class="wrap">Nhận xét</th><th></th></tr></thead>
           <tbody>${shown.map((c) => html`<tr key=${c.transactionId}><td>${fmt.dateTime(c.at)}</td>${chain && html`<td>${c.storeName}</td>`}<td>${c.ageGroup}</td><td class="wrap" style="white-space:pre-line;overflow-wrap:anywhere">${c.comment}</td><td class="r"><button class="btn sm line" onClick=${() => go(`/transactions/${encodeURIComponent(c.transactionId)}`)}>Xem đơn</button></td></tr>`)}</tbody></table></div>` : html`<p class="muted small">Chưa có nhận xét nào.</p>`}
         ${d.comments.length > FIRST && html`<button class="btn txt" onClick=${() => setAll(!all)}>${all ? 'Thu gọn' : 'Xem thêm nhận xét'}</button>`}
-        ${all && d.totals.comments > d.comments.length && html`<div class="hint center">Trang chỉ hiện ${d.comments.length} nhận xét mới nhất. Bấm Xuất Excel để xem đủ.</div>`}</div>`;
+        ${all && d.totals.comments > d.comments.length && html`<div class="hint center">Trang chỉ hiện ${d.comments.length} nhận xét mới nhất. Bấm Xuất Excel để xem đủ.</div>`}</div>` }]}/>`;
     }}<//></div>`;
 }

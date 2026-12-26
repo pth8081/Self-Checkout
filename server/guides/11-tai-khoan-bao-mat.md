@@ -37,7 +37,7 @@ Mục **Tài khoản và phân quyền**:
 
 Quản trị viên xem được doanh thu và tiền thu nên nên **bật xác thực 2 bước**:
 
-1. Mở **Tài khoản và phân quyền**, chọn bật xác thực 2 bước cho tài khoản của mình.
+1. Mở **Tài khoản & phân quyền**, tab **Bảo mật của tôi**, chọn bật xác thực 2 bước cho tài khoản của mình.
 2. Quét **mã QR** bằng app xác thực trên điện thoại (Google Authenticator, Microsoft Authenticator, Authy...), hoặc nhập **mã bí mật** bằng tay.
 3. Từ lần sau, đăng nhập cần thêm **mã 6 chữ số** trong app.
 
@@ -57,7 +57,7 @@ Quản trị viên xem được doanh thu và tiền thu nên nên **bật xác 
 
 ## Giữ dữ liệu cá nhân
 
-Trang **Tích hợp > Giữ dữ liệu** (quản trị chuỗi) đặt thời hạn lưu. Hệ thống tự dọn mỗi 6 giờ, hoặc bấm **Dọn ngay**:
+Trang **Tích hợp > Dữ liệu khách > Giữ dữ liệu** (quản trị chuỗi) đặt thời hạn lưu. Hệ thống tự dọn mỗi 6 giờ, hoặc bấm **Dọn ngay**:
 
 - **Thông tin cá nhân của khách** (email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh, mã thiết bị gắn với đơn): mặc định xóa sau **12 tháng** kể từ lúc thanh toán. Đơn, số tiền, dòng hàng, bill và hoàn trả được giữ nguyên nên doanh thu và đối soát không đổi.
 - **Nhật ký kỹ thuật** (nhật ký quét, chi tiết giỏ đã kết thúc, lần quét ở cổng): mặc định **90 ngày**.
@@ -66,7 +66,7 @@ Trang **Tích hợp > Giữ dữ liệu** (quản trị chuỗi) đặt thời h
 
 ### Khách yêu cầu xóa dữ liệu
 
-Vào **Tích hợp > Xóa dữ liệu theo yêu cầu của khách** (quản trị chuỗi), nhập email của khách, bấm **Tìm dữ liệu** để xem số bản ghi, rồi **Xóa dữ liệu** và xác nhận. Hệ thống xóa email, thông tin xuất hóa đơn công ty và liên kết thiết bị của khách; đơn, số tiền, bill và doanh thu giữ nguyên. Việc này **không hoàn tác được**, bill khách đã nhận qua email và hóa đơn ở nhà cung cấp hóa đơn không bị thu hồi. Hãy ghi chú mã yêu cầu để truy vết; nhật ký chỉ lưu dấu vết băm của email.
+Vào **Tích hợp > Dữ liệu khách > Xóa dữ liệu theo yêu cầu của khách** (quản trị chuỗi), nhập email của khách, bấm **Tìm dữ liệu** để xem số bản ghi, rồi **Xóa dữ liệu** và xác nhận. Hệ thống xóa email, thông tin xuất hóa đơn công ty và liên kết thiết bị của khách; đơn, số tiền, bill và doanh thu giữ nguyên. Việc này **không hoàn tác được**, bill khách đã nhận qua email và hóa đơn ở nhà cung cấp hóa đơn không bị thu hồi. Hãy ghi chú mã yêu cầu để truy vết; nhật ký chỉ lưu dấu vết băm của email.
 
 ## Thực hành tốt
 
