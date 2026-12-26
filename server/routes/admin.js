@@ -13,6 +13,7 @@ import { authenticate, sign, verify, hashSecret, verifySecret, checkLocked, reco
 import { newCaptcha, checkCaptcha } from '../services/captcha.js';
 import { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication } from '../services/webauthn.js';
 import { verifyTotp, matchTotpStep, randomSecret, otpauthUri } from '../services/totp.js';
+import { feedbackReport, feedbackCsv, feedbackOf } from '../services/feedback.js';
 import { audit } from '../services/audit.js';
 import { retryPendingInvoices } from '../services/invoice.js';
 import { getStoreConfig, txView, voidTransaction, resolveHeld, shiftStats, markExited } from '../services/core.js';
@@ -737,6 +738,14 @@ export default async function adminRoutes(app) {
       return '﻿' + lines.join('\r\n');
     });
 
+    // ---------------- Đánh giá khách hàng ----------------
+    s.get('/feedback', async (req) => feedbackReport(db, req.user, req.query));
+    s.get('/feedback.csv', async (req, reply) => {
+      const r = feedbackCsv(db, req.user, req.query);
+      reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="${r.filename}"`);
+      return r.csv;
+    });
+
     // ---------------- A05 Tài khoản & phân quyền ----------------
     const strongPassword = (p) => typeof p === 'string' && p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p);
     const validPin = (p) => /^\d{4,6}$/.test(String(p || ''));
@@ -989,7 +998,7 @@ export default async function adminRoutes(app) {
       }
       events.sort((a, b) => a.ts.localeCompare(b.ts));
       return {
-        transaction: txView(ctx, tx, { staff: true }), events, voidReason: tx.void_reason, cartDiff: cartDiffOf(tx),
+        transaction: txView(ctx, tx, { staff: true }), events, voidReason: tx.void_reason, cartDiff: cartDiffOf(tx), feedback: feedbackOf(tx),
         refunds: db.prepare('SELECT ref, amount, method, reason, lines_json, created_at FROM refunds WHERE transaction_id = ? ORDER BY id').all(tx.id).map((r) => ({ ref: r.ref, amount: r.amount, method: r.method, reason: r.reason, at: r.created_at, lines: r.lines_json ? JSON.parse(r.lines_json) : [] })),
         payments: payments.map((p) => ({ id: p.id, kind: p.kind, method: p.method, amount: p.amount, cashReceived: p.cash_received, change: p.change_given, by: p.collected_by, at: p.collected_at, voided: !!p.voided_at })),
         checks: checks.map((c) => ({ id: c.id, place: c.place, result: c.result, kind: c.kind, amount: c.amount, note: c.note, action: c.action, by: c.staff_id, at: c.created_at, resolution: c.resolution, resolvedBy: c.resolved_by })),

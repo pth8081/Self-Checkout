@@ -39,13 +39,13 @@ export function eraseCustomer(ctx, rawEmail, { actor, note } = {}) {
   const s = scope(db, email);
   const at = nowIso();
   db.transaction(() => {
-    const wipeTx = db.prepare(`UPDATE transactions SET buyer_json = NULL, bill_email = NULL, bill_email_error = NULL, device_id = '-', pii_purged_at = COALESCE(pii_purged_at, ?) WHERE id = ?`);
+    const wipeTx = db.prepare(`UPDATE transactions SET buyer_json = NULL, bill_email = NULL, bill_email_error = NULL, fb_comment = NULL, device_id = '-', pii_purged_at = COALESCE(pii_purged_at, ?) WHERE id = ?`);
     for (const id of s.byEmail) wipeTx.run(at, id);
     const wipeInv = db.prepare('UPDATE invoices SET email = NULL, tax_code = NULL, company_name = NULL, address = NULL WHERE id = ?');
     for (const id of s.invoices) wipeInv.run(id);
     if (s.devices.length) {
       const ph = s.devices.map(() => '?').join(',');
-      db.prepare(`UPDATE transactions SET device_id = '-' WHERE device_id IN (${ph})`).run(...s.devices);
+      db.prepare(`UPDATE transactions SET device_id = '-', fb_comment = NULL WHERE device_id IN (${ph})`).run(...s.devices);
       db.prepare(`UPDATE scan_sessions SET device_id = '-' WHERE device_id IN (${ph}) AND status NOT IN ('active','locked')`).run(...s.devices);
     }
     db.prepare('DELETE FROM device_emails WHERE LOWER(email) = ?').run(email);

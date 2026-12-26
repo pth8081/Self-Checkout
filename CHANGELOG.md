@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 6.6 (2026-12-26)
+
+- Khảo sát hài lòng sau thanh toán (hài lòng / chưa hài lòng kèm nhận xét, nhóm tuổi) và trang quản trị Đánh giá khách hàng, thay cho chấm sao
+
 ## 6.5 (2026-12-23)
 
 - Đơn vị tính và hàng cân ký theo API giá 1.5: hiện đơn vị cạnh giá; hàng đơn vị Kg vẫn vào giỏ, hiện giá 1 kg và tính tiền tại quầy, không cộng vào tạm tính

@@ -1,6 +1,7 @@
 // Chế độ giỏ QR: khách bấm Thanh toán, điện thoại hiện mã QR ngắn (mã điểm và mã giỏ), Dsmart POS lấy danh sách mặt hàng bằng API, để thu ngân quét vào Dsmart POS.
 // Mã QR được tạo và lưu ngay trên máy nên vẫn hiện khi mất mạng, tắt điện thoại hoặc tắt trình duyệt.
 import { html, useState, useEffect, Header, Icon, QR, Banner, Pill, Spinner, ErrorBox, Loading, Confirm, go, fmt, toast, useAsync } from '/shared/lib.js';
+import { Survey } from './survey.js';
 import { setBasket, editBasket, finishBasket, syncBasket, refreshSession, loadBill, cachedBill, downloadBillPdf, setBillEmail, loadPublicBill, downloadPublicBillPdf, local, EMAIL_RE } from './store.js';
 
 /** Thông báo khác biệt giữa giỏ khách đã quét và đơn thu ngân tính ở quầy (thêm, bớt, đổi số lượng). */
@@ -94,6 +95,7 @@ export function Basket({ s, store }) {
       ${!paid && !voided && html`<div class="xs muted center">Nút Xong sẽ sáng khi Dsmart POS báo thanh toán thành công. Màn hình tự cập nhật.</div>`}
       ${!paid && !voided && html`<button class="btn line" disabled=${!!busy} onClick=${() => setAskMore(true)}><${Icon} name="bag"/>Tiếp tục mua sắm</button>`}
     </div></div>
+    ${paid && html`<${Survey} key=${tx.id} tx=${tx} storeName=${tx.storeName || store.name}/>`}
     ${askMore && html`<${Confirm} title="Tiếp tục mua sắm?" ok="Tiếp tục mua sắm" cancel="Ở lại màn hình thanh toán" busy=${busy === 'edit'}
       onOk=${act('edit', async () => { try { await editBasket(); setAskMore(false); go('/scan', true); } catch (e) { setAskMore(false); throw e; } })} onCancel=${() => setAskMore(false)}>
       <p class="muted small">Giỏ hàng của bạn được giữ nguyên, bạn quét thêm rồi bấm Thanh toán lại để lấy mã QR mới. Mã QR hiện tại sẽ không còn dùng được. Nếu thu ngân đã quét mã này, hãy báo thu ngân hủy đơn trên máy tính tiền.</p><//>`}

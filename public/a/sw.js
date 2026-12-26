@@ -1,5 +1,5 @@
 // Tạo tự động bởi scripts/build-sw.js, không sửa tay.
-const VERSION = 'd12f3562eb0a';
+const VERSION = '923fa7ad3bdf';
 const CACHE = 'brg-a-' + VERSION;
 const SHELL = [
  "/a/",
@@ -12,6 +12,7 @@ const SHELL = [
  "/a/index.html",
  "/a/manifest.webmanifest",
  "/a/pages-chain.js",
+ "/a/pages-feedback.js",
  "/a/pages-limits.js",
  "/a/pages-store.js",
  "/shared/basket.js",

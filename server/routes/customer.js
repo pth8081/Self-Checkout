@@ -9,6 +9,7 @@ import { prefetchPrices, ensurePrice } from '../services/price-api.js';
 import { billOf, billPdf } from '../services/bill.js';
 import { sendBillEmailBg } from '../services/bill-email.js';
 import { parseBillToken } from '../services/qr.js';
+import { saveFeedback } from '../services/feedback.js';
 import { audit } from '../services/audit.js';
 import { normalizeBarcode } from '../services/barcode.js';
 import { promoLabel } from '../services/pricing.js';
@@ -198,6 +199,8 @@ export default async function customerRoutes(app) {
     db.prepare('UPDATE transactions SET rating = ? WHERE id = ?').run(stars, tx.id);
     return { ok: true };
   });
+
+  app.post('/transactions/:id/feedback', async (req) => saveFeedback(ctx, ownTx(req), req.body));
 
   // ---- Lịch sử ----
   app.get('/history', async (req) => {
