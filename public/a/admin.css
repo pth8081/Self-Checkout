@@ -44,7 +44,8 @@
 @media (min-width: 900px) { .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .two.wide-l { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 .cols4 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 @media (min-width: 640px) { .cols4 { grid-template-columns: repeat(4, 1fr); } }
-.tilebox .v.sm { font-size: 18px; } .tilebox .v { overflow-wrap: anywhere; }
+.tilebox .v.sm { font-size: 18px; }
+@media (min-width: 721px) { .tiles { grid-template-columns: repeat(auto-fit, minmax(182px, 1fr)); } } /* đủ chỗ cho số tiền hàng trăm triệu */
 @media (max-width: 720px) { .tilebox { padding: 12px; } .tilebox .v { font-size: 19px; } .tilebox .v.sm { font-size: 17px; } }
 .tilebox.warn { background: var(--warn-soft); border-color: transparent; } .tilebox.warn .v { color: var(--warn); }
 .tilebox.err { background: var(--err-soft); border-color: transparent; } .tilebox.err .v { color: var(--err); }
