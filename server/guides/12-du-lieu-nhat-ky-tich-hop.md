@@ -8,6 +8,8 @@ access: chain
 
 # Dữ liệu, nhật ký và tích hợp
 
+> **Mẹo:** Trang **Tích hợp** chia theo tab: Dsmart POS, API giá bán, Giá & tồn kho, Mã điểm, Email, Dữ liệu khách. Trên điện thoại, vuốt ngang thanh tab để xem các tab còn lại; danh sách hiện dạng thẻ thu gọn, bấm mũi tên trên thẻ để xem đủ.
+
 ## Mã điểm: nhập file của đối tác
 
 Mã điểm (`maDiem`) của chi nhánh phải trùng với mã điểm bên hệ thống giá và Dsmart POS. Thay vì nhập từng chi nhánh, quản trị chuỗi nhập **file danh sách mã điểm** ở trang **Tích hợp, thẻ "Mã điểm (file của đối tác)"**.

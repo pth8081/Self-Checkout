@@ -229,7 +229,7 @@ curl http://127.0.0.1:3000/api/health
 
 Dữ liệu phát sinh giữa bản sao lưu và lúc hỏng sẽ mất (tối đa 1 giờ nếu sao lưu hằng giờ). Giao dịch trong khoảng đó cần đối chiếu thủ công bằng sao kê ngân hàng và sổ tiền mặt. **Hãy thử khôi phục thật định kỳ** (mỗi quý) trên một máy khác để chắc bản sao lưu dùng được.
 
-**Giữ dữ liệu và dữ liệu cá nhân.** Hệ thống tự xóa thông tin cá nhân của khách và nhật ký cũ, chạy lúc khởi động rồi mỗi 6 giờ. Quản trị chuỗi chỉnh thời hạn ở trang **Tích hợp > Giữ dữ liệu** (có nút "Dọn ngay"):
+**Giữ dữ liệu và dữ liệu cá nhân.** Hệ thống tự xóa thông tin cá nhân của khách và nhật ký cũ, chạy lúc khởi động rồi mỗi 6 giờ. Quản trị chuỗi chỉnh thời hạn ở trang **Tích hợp > Dữ liệu khách > Giữ dữ liệu** (có nút "Dọn ngay"):
 
 | Loại dữ liệu | Mặc định | Cách xử lý khi quá hạn |
 |--------------|----------|------------------------|
@@ -239,7 +239,7 @@ Dữ liệu phát sinh giữa bản sao lưu và lúc hỏng sẽ mất (tối �
 
 Nhập `0` cho mục nào thì giữ mãi mục đó. Lưu ý: khách chỉ xem lại được lịch sử bill trong thời hạn giữ thông tin cá nhân, vì liên kết giữa khách và đơn bị xóa sau đó. **Bản sao lưu** chứa dữ liệu trước khi xóa, nên `BACKUP_KEEP` cần đủ ngắn để bản sao lưu cũ cũng bị loại theo thời hạn đã chọn.
 
-**Xóa dữ liệu theo yêu cầu của khách.** Khi khách yêu cầu xóa dữ liệu cá nhân, quản trị chuỗi vào **Tích hợp > Xóa dữ liệu theo yêu cầu của khách**, nhập email của khách rồi bấm **Tìm dữ liệu** (xem trước số bản ghi sẽ bị xóa), sau đó **Xóa dữ liệu** và xác nhận. Hệ thống:
+**Xóa dữ liệu theo yêu cầu của khách.** Khi khách yêu cầu xóa dữ liệu cá nhân, quản trị chuỗi vào **Tích hợp > Dữ liệu khách > Xóa dữ liệu theo yêu cầu của khách**, nhập email của khách rồi bấm **Tìm dữ liệu** (xem trước số bản ghi sẽ bị xóa), sau đó **Xóa dữ liệu** và xác nhận. Hệ thống:
 
 - Xóa trắng email nhận bill và thông tin xuất hóa đơn công ty (mã số thuế, tên, địa chỉ) trên các đơn có email này.
 - Gỡ mã thiết bị khỏi các đơn từ thiết bị đã xác minh email này, và xóa liên kết email đã xác minh cùng mã xác nhận đang chờ.

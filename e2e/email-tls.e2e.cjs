@@ -12,7 +12,7 @@ const BASE=process.env.BASE||'http://localhost:3400';const sleep=ms=>new Promise
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
  const br=await chromium.launch();const ctx=await br.newContext({viewport:{width:1280,height:900},serviceWorkers:'block'});const a=await ctx.newPage();
  await a.goto(BASE+'/a/');await a.fill('[aria-label="Tài khoản hoặc email"]','QT0001');await a.fill('[aria-label="Mật khẩu"]','Admin@123');await a.click('button[type=submit]');await a.waitForSelector('main');
- await a.evaluate(()=>location.hash='#/integrations');await sleep(1200);
+ await a.evaluate(()=>location.hash='#/integrations?tab=email');await sleep(1200);
  await a.fill('[aria-label="Máy chủ SMTP"]','127.0.0.1');await a.fill('[aria-label="Cổng SMTP"]',String(port));
  await a.selectOption('[aria-label="Kiểu bảo mật"]','ssl');await a.fill('[aria-label="Địa chỉ người gửi"]','no-reply@congty.vn');
  ok('kiểu bảo mật không tự đổi cổng',(await a.inputValue('[aria-label="Cổng SMTP"]'))===String(port));

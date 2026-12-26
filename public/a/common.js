@@ -1,5 +1,5 @@
 // Thành phần và tiện ích dùng chung của web quản trị.
-import { html, useState, useRef, useEffect, createApi, Icon, Pill, Banner, toast, fmt, todayStr, ErrorBox, Loading, Empty, Confirm, Sheet, Field, render } from '/shared/lib.js';
+import { html, useState, useRef, useEffect, createApi, Icon, Pill, Banner, toast, fmt, todayStr, ErrorBox, Loading, Empty, Confirm, Sheet, Field, render, useRoute, go } from '/shared/lib.js';
 
 export const S = { token: null, onLogout: null };
 export const api = createApi({
@@ -152,6 +152,54 @@ export function Async({ state, children, emptyIf }) {
   if (state.error && !state.data) return html`<${ErrorBox} error=${state.error} retry=${state.reload}/>`;
   if (!state.data) return null;
   return children(state.data);
+}
+
+/**
+ * Subtab trong một trang. tabs: [{ id, label, count?, tone?, body }], phần tử rỗng bị bỏ qua. Tab đang mở nằm ở địa chỉ (?tab=...) nên tải lại hay gửi link vẫn đúng tab.
+ * Các tab khác chỉ ẩn đi chứ không gỡ ra: ô đang nhập dở không mất khi chuyển tab.
+ */
+export function Tabs({ tabs, label }) {
+  const route = useRoute();
+  const bar = useRef(null);
+  const list = tabs.filter(Boolean);
+  const cur = list.find((t) => t.id === route.query.tab) || list[0];
+  const pick = (id) => go(`${route.path}?${new URLSearchParams({ ...route.query, tab: id })}`, true);
+  useEffect(() => { // điện thoại: cuộn ngang thanh tab để thấy tab đang mở
+    const b = bar.current, on = b?.querySelector('[aria-selected="true"]');
+    if (on) b.scrollLeft = on.offsetLeft - (b.clientWidth - on.offsetWidth) / 2;
+  }, [cur?.id, list.length]);
+  const onKey = (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt + mũi tên là phím quay lại của trình duyệt
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!step) return;
+    e.preventDefault();
+    const next = list[(list.indexOf(cur) + step + list.length) % list.length];
+    pick(next.id); bar.current?.querySelector(`#tab-${next.id}`)?.focus();
+  };
+  if (list.length < 2) return html`<div class="stack-lg">${cur?.body}</div>`;
+  return html`<div class="stack-lg">
+    <div class="tabs" role="tablist" aria-label=${label} ref=${bar} onKeyDown=${onKey}>${list.map((t) => html`<button type="button" role="tab" key=${t.id} id=${`tab-${t.id}`} aria-selected=${t === cur} aria-controls=${`panel-${t.id}`} tabindex=${t === cur ? 0 : -1} onClick=${() => pick(t.id)}>${t.label}${t.count != null && html`<span class=${`tabcount ${t.tone || ''}`}>${t.count}</span>`}</button>`)}</div>
+    ${list.map((t) => html`<div class="stack-lg" role="tabpanel" key=${t.id} id=${`panel-${t.id}`} aria-labelledby=${`tab-${t.id}`} hidden=${t !== cur}>${t.body}</div>`)}
+  </div>`;
+}
+
+/**
+ * Thu gọn thẻ trên điện thoại: đặt trong ô ĐẦU TIÊN của dòng <tr class="fold">. Khi thu gọn, thẻ chỉ còn ô đầu và dòng tóm tắt `sum`; bấm mũi tên (hoặc bấm vào thẻ,
+ * nếu dòng không mở trang khác) để xem đủ các cột. Máy tính vẫn hiện bảng đầy đủ, phần này bị ẩn. `open`: mở sẵn dòng cần xử lý ngay.
+ */
+export function Fold({ sum, name, open: init = false }) {
+  const [open, setOpen] = useState(init);
+  const btn = useRef(null);
+  useEffect(() => { if (init) setOpen(true); }, [init]);
+  useEffect(() => { btn.current?.closest('tr')?.toggleAttribute('data-open', open); }, [open]);
+  useEffect(() => {
+    const tr = btn.current?.closest('tr');
+    if (!tr || tr.classList.contains('click')) return undefined;
+    const f = (e) => { if (!e.target.closest('button,input,select,a,label,textarea')) setOpen((x) => !x); };
+    tr.addEventListener('click', f);
+    return () => tr.removeEventListener('click', f);
+  }, []);
+  return html`<div class="foldsum">${sum}</div><button type="button" ref=${btn} class="foldbtn" aria-expanded=${open} aria-label=${`${open ? 'Thu gọn' : 'Xem đủ'} ${name}`}
+    onKeyDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); setOpen(!open); }}><${Icon} name="chev" size=${18}/></button>`;
 }
 
 /** Bộ chọn chi nhánh cho quản trị chuỗi; quản trị chi nhánh chỉ thấy tên chi nhánh. */

@@ -1,14 +1,14 @@
 // Các trang theo chi nhánh: hôm nay, giao dịch, truy vết, ca làm, kiểm tra ngẫu nhiên, đối soát, mã không tìm thấy.
 import { html, useState, useEffect, useRef, useAsync, usePoll, fmt, go, toast, Sheet, Field, Spinner, Header, todayStr } from '/shared/lib.js';
-import { api, ROLE_VI, SHIFT_VI, PageHead, Tile, Async, StoreBar, useBusy, useDebounced, addDays, dm, dayName, txPill, exitPill, posPill, cfgOf, isPos, noGuard, payerLabel, Icon, Pill, Banner, Empty, Confirm, ErrorBox, Loading } from '/a/common.js';
+import { api, ROLE_VI, SHIFT_VI, PageHead, Tabs, Fold, Tile, Async, StoreBar, useBusy, useDebounced, addDays, dm, dayName, txPill, exitPill, posPill, cfgOf, isPos, noGuard, payerLabel, Icon, Pill, Banner, Empty, Confirm, ErrorBox, Loading } from '/a/common.js';
 
 const sq = (storeId, extra = '') => `storeId=${encodeURIComponent(storeId)}${extra}`;
 
 function TxTable({ list, empty, hideExit }) {
   if (!list.length) return html`<${Empty} icon="receipt" title=${empty || 'Chưa có giao dịch'} text="Giao dịch sẽ hiện ở đây khi khách bắt đầu thanh toán."/>`;
   return html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Mã giỏ hàng</th><th>Thời gian</th><th class="r">Số mặt hàng</th><th class="r" title="Đã thanh toán: số tiền Dsmart POS thu. Chưa thanh toán: tạm tính">Tổng tiền</th><th>Hình thức</th><th>Trạng thái</th>${!hideExit && html`<th>Cổng ra</th>`}</tr></thead>
-    <tbody>${list.map((t) => html`<tr class="click" key=${t.id} tabindex="0" onClick=${() => go(`/transactions/${t.id}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/transactions/${t.id}`)}>
-      <td><b>${t.code}</b></td><td>${fmt.when(t.createdAt)}</td><td class="r">${t.itemCount}</td><td class="r">${fmt.money(t.status === 'paid' && t.posAmount != null ? t.posAmount : t.total)}${t.status !== 'paid' && t.status !== 'cancelled' ? html`<div class="xs muted">tạm tính</div>` : null}</td><td>${fmt.method(t.method)}</td><td>${txPill(t.status)}</td>
+    <tbody>${list.map((t) => html`<tr class="click fold" key=${t.id} tabindex="0" onClick=${() => go(`/transactions/${t.id}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/transactions/${t.id}`)}>
+      <td><b>${t.code}</b><${Fold} name=${t.code} sum=${html`<b>${fmt.money((t.status === 'paid' || t.status === 'voided') && t.posAmount != null ? t.posAmount : t.total)}</b>${!['paid', 'voided', 'cancelled'].includes(t.status) && html`<span>tạm tính</span>`}<span>${fmt.when(t.createdAt)}</span>${txPill(t.status)}${!hideExit && (t.exitStatus === 'held' || t.exitStatus === 'denied') && exitPill(t.exitStatus)}`}/></td><td>${fmt.when(t.createdAt)}</td><td class="r">${t.itemCount}</td><td class="r">${fmt.money((t.status === 'paid' || t.status === 'voided') && t.posAmount != null ? t.posAmount : t.total)}${!['paid', 'voided', 'cancelled'].includes(t.status) ? html`<div class="xs muted">tạm tính</div>` : null}</td><td>${fmt.method(t.method)}</td><td>${txPill(t.status)}</td>
       ${!hideExit && html`<td>${t.status === 'paid' || t.exitStatus !== 'none' ? exitPill(t.exitStatus) : html`<span class="muted">–</span>`}</td>`}</tr>`)}</tbody></table></div>`;
 }
 
@@ -28,7 +28,7 @@ export function Today({ ctx }) {
     ${!d && !err && html`<${Loading}/>`}
     ${d && html`
       ${!ng && d.held > 0 && html`<${Banner} tone="err" title=${`${d.held} ca đang chờ quản lý`}>Mở giao dịch tương ứng để cho qua hoặc từ chối.<//>`}
-      <div class="tiles">
+      <${Tabs} label="Hôm nay" tabs=${[{ id: 'so-lieu', label: 'Số liệu', body: html`<div class="tiles">
         <${Tile} k="Giao dịch" v=${fmt.num(d.tiles.transactions)}/><${Tile} k="Doanh thu" v=${fmt.money(d.tiles.revenue)}/>
         <${Tile} k="Tiền mặt" v=${fmt.money(d.tiles.cash)}/><${Tile} k="Chuyển khoản" v=${fmt.money(d.tiles.transfer)}/>
         ${d.tiles.other > 0 && html`<${Tile} k="Khác (thẻ, ví…)" v=${fmt.money(d.tiles.other)}/>`}
@@ -36,7 +36,7 @@ export function Today({ ctx }) {
       <div class="tiles">
         <${Tile} k="Đang mua sắm" v=${fmt.num(d.inStore)}/><${Tile} k=${isPos(cfgOf(ctx.stores, storeId)) ? 'Giỏ chờ Dsmart POS thu' : 'Giỏ chờ thu'} v=${fmt.num(d.waiting)} tone=${d.waiting ? 'warn' : ''}/>
         ${!ng && html`<${Tile} k="Ca chờ quản lý" v=${fmt.num(d.held)} tone=${d.held ? 'err' : ''}/>`}</div>
-      <div class="card"><h2>Giao dịch gần đây</h2><${TxTable} hideExit=${ng} list=${d.recent} empty="Hôm nay chưa có giao dịch"/></div>`}
+` }, { id: 'gan-day', label: 'Giao dịch gần đây', body: html`<div class="card"><h2>Giao dịch gần đây</h2><${TxTable} hideExit=${ng} list=${d.recent} empty="Hôm nay chưa có giao dịch"/></div>` }]}/>`}
   </div>`;
 }
 
@@ -119,14 +119,15 @@ export function TxDetail({ ctx, id }) {
         <div class="row wrap">${txPill(t.status)} ${gd && (t.status === 'paid' || t.exitStatus !== 'none') && exitPill(t.exitStatus)}${!gd && html`<${Pill}>Không qua bảo vệ<//>`}</div></div>
       ${held && html`<${Banner} tone="err" title="Khách đang chờ quản lý xử lý ở cổng">
         <div class="stack" style="margin-top:8px"><div class="small">Chênh lệch khi kiểm tra ngẫu nhiên. Cho qua nếu đã đối chiếu xong, hoặc từ chối để khách quay lại quầy.</div>
+        ${d.checks.filter((c) => c.result === 'mismatch').map((c) => html`<div class="small" key=${c.id}><b>${c.amount ? `Chênh lệch ${fmt.money(c.amount)}` : 'Chênh lệch'}</b> · ${fmt.dateTime(c.at)} · NV ${c.by}${c.note ? ` · ${c.note}` : ''}</div>`)}
         <div class="row wrap"><button class="btn sm ok" onClick=${() => setResolve('allow')}>Cho qua</button><button class="btn sm danger-line" onClick=${() => setResolve('deny')}>Từ chối</button></div></div><//>`}
       ${t.status === 'voided' && html`<${Banner} tone="err" icon="x" title="Giao dịch đã bị hủy">Lý do: ${d.voidReason || '(không ghi)'}<//>`}
-      <div class="two wide-l">
-        <div class="stack-lg">
+      <${Tabs} label="Chi tiết giao dịch" tabs=${[
+        { id: 'tom-tat', label: 'Tóm tắt', body: html`
           <div class="card"><h2>Tóm tắt</h2><div class="kv">
             <span>Hình thức</span><span>${fmt.method(t.method)}</span>
             <span>Tạm tính</span><span>${fmt.money(t.subtotal)}</span><span>Giảm giá</span><span>${fmt.money(t.discount)}</span>
-            <span>Tổng tiền</span><span>${fmt.money(t.total)}</span>${t.extraDue > 0 && html`<span>Còn phải thu thêm</span><span>${fmt.money(t.extraDue)}</span>`}
+            <span>Tổng tiền</span><span>${fmt.money(t.total)}</span>${d.refunds?.length > 0 && html`<span>Đã hoàn trả</span><span>−${fmt.money(d.refunds.reduce((a, r) => a + r.amount, 0))}</span>`}${t.extraDue > 0 && html`<span>Còn phải thu thêm</span><span>${fmt.money(t.extraDue)}</span>`}
             <span>Nội dung chuyển khoản</span><span>${t.transferContent}</span>
             <span>Thu lúc</span><span>${t.paidAt ? fmt.dateTime(t.paidAt) : '–'}</span>${gd && html`<span>Ra cổng lúc</span><span>${t.exitedAt ? fmt.dateTime(t.exitedAt) : '–'}</span>`}
             ${t.ageRestricted && html`<span>Hàng giới hạn độ tuổi</span><span>Có</span>`}${t.rating != null && html`<span>Khách đánh giá</span><span>${t.rating}/5</span>`}</div></div>
@@ -139,25 +140,25 @@ export function TxDetail({ ctx, id }) {
             ${t.posAmount != null && t.posAmount !== t.total && html`<${Banner} tone="err" title="Số tiền Dsmart POS lệch với BRG">Dsmart POS báo ${fmt.money(t.posAmount)}, BRG tính ${fmt.money(t.total)} (${t.posAmount > t.total ? 'Dsmart POS thu nhiều hơn' : 'Dsmart POS thu ít hơn'} ${fmt.money(Math.abs(t.posAmount - t.total))}). Hãy đối chiếu với đơn trên Dsmart POS.<//>`}
             ${waitedLong(t.posStatus, po?.claimedAt) && html`<div class="stack"><div class="small muted">Dsmart POS đã nhận giỏ hơn 10 phút nhưng chưa báo kết quả. Nếu Dsmart POS gặp sự cố, bạn có thể nhả giỏ để thu lại.</div><button class="btn sm danger-line auto" onClick=${() => setReleasing(true)}>Nhả giỏ</button></div>`}</div>`}
           ${d.transaction?.cancelReason === 'expired' && html`<div class="card"><h2>Mã QR hết hạn</h2><div class="small muted">Khách bấm Thanh toán nhưng quá thời hạn (mặc định 30 phút) chưa thanh toán nên hệ thống tự hủy đơn. Giỏ hàng của khách vẫn được giữ để tạo mã mới. Nếu Dsmart POS báo thanh toán sau đó, hệ thống vẫn ghi nhận.</div></div>`}
+          ${canVoid && html`<div class="card"><h2>Hành động quản lý</h2><p class="small muted">${gd ? 'Hủy khi thu nhầm hoặc khách trả hàng trước khi ra cổng.' : 'Hủy khi thu nhầm hoặc khách trả hàng.'}</p>${t.posOrderRef && html`<${Banner} tone="info" icon="info">Giao dịch này thu qua Dsmart POS. Hủy ở đây chỉ trừ trong BRG, bạn cần hủy cả đơn trên Dsmart POS.<//>`}<button class="btn danger-line" onClick=${() => setVoiding(true)}><${Icon} name="trash"/>Hủy giao dịch</button></div>`}` },
+        { id: 'mat-hang', label: 'Mặt hàng', count: t.itemCount, tone: d.cartDiff && !d.cartDiff.same ? 'warn' : '', body: html`
           ${d.cartDiff && !d.cartDiff.same && html`<div class="card"><h2>Khác với giỏ khách quét</h2><div class="small muted" style="margin-bottom:8px">Đơn Dsmart POS khác giỏ trên điện thoại khách: thu ngân đã bớt, thêm hoặc đổi số lượng ở quầy. Đơn Dsmart POS là bản đúng.</div>
             ${d.cartDiff.removed.map((x, i) => html`<div class="item" key=${'r' + i}><div class="grow"><div class="name">${x.name}</div><div class="small muted">Khách quét ${x.qty}, Dsmart POS không có</div></div><${Pill} tone="warn">Bớt<//></div>`)}
             ${d.cartDiff.changed.map((x, i) => html`<div class="item" key=${'c' + i}><div class="grow"><div class="name">${x.name}</div><div class="small muted">Khách quét ${x.from}, Dsmart POS tính ${x.to}</div></div><${Pill} tone="warn">Đổi số lượng<//></div>`)}
             ${d.cartDiff.added.map((x, i) => html`<div class="item" key=${'a' + i}><div class="grow"><div class="name">${x.name}</div><div class="small muted">Dsmart POS thêm ${x.qty}, khách không quét</div></div><${Pill} tone="brand">Thêm<//></div>`)}</div>`}
+          <div class="card"><h2>Mặt hàng (${t.itemCount})</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Sản phẩm</th><th class="r">Đơn giá</th><th class="r">SL</th><th class="r">Thành tiền</th></tr></thead>
+            <tbody>${(t.items || []).map((i, k) => html`<tr class="fold" key=${k}><td class="wrap"><b>${i.name}</b><div class="sub">${i.sku}${i.ageRestricted ? ' · hạn chế độ tuổi' : ''}</div><${Fold} name=${i.name} sum=${html`<span>SL ${i.qty}</span><b>${i.weighed ? 'Tính tại quầy' : fmt.money((i.price ?? i.unit_price) * i.qty - (i.discount || 0))}</b>`}/></td><td class="r">${fmt.money(i.kgPrice ?? i.price ?? i.unit_price)}${i.weighed ? ' / kg' : i.unit ? ` / ${i.unit}` : ''}</td><td class="r">${i.qty}</td><td class="r">${i.weighed ? 'Tính tại quầy' : fmt.money((i.price ?? i.unit_price) * i.qty - (i.discount || 0))}${i.discount ? html`<div class="sub">giảm ${fmt.money(i.discount)}</div>` : ''}</td></tr>`)}</tbody></table></div></div>` },
+        { id: 'thanh-toan', label: 'Thanh toán & hóa đơn', count: d.invoices.some((v) => v.status === 'pending') ? '!' : null, tone: 'warn', body: html`
+          <div class="card"><h2>Thanh toán</h2>${d.payments.length ? d.payments.map((p) => html`<div class="item" key=${p.id}><div class="grow"><div class="name">${fmt.method(p.method)}${p.kind === 'extra' ? ' (thu bổ sung)' : p.kind === 'refund' ? ' (hoàn trả)' : ''}</div><div class="small muted">${fmt.dateTime(p.at)} · ${payerLabel(p.by)}${p.cashReceived ? ` · khách đưa ${fmt.money(p.cashReceived)}, thối ${fmt.money(p.change)}` : ''}</div></div><div class="b">${fmt.money(p.amount)}</div>${p.voided && html`<${Pill} tone="err">Đã hủy<//>`}</div>`) : html`<div class="muted">Chưa thu tiền</div>`}</div>
+          ${d.refunds?.length > 0 && html`<div class="card"><h2>Hoàn trả</h2>${d.refunds.map((r, i) => html`<div class="item" key=${i}><div class="grow"><div class="name">−${fmt.money(r.amount)}${r.reason ? ` · ${r.reason}` : ''}</div><div class="small muted">${fmt.dateTime(r.at)} · mã ${r.ref}${r.lines.length ? ` · ${r.lines.map((l) => `${l.name}${l.qty ? ` × ${l.qty}` : ''}`).join(', ')}` : ''}</div></div></div>`)}</div>`}
           ${(d.transaction?.invoiceUrl || d.transaction?.transactionUrl) && html`<div class="card"><h2>Hóa đơn điện tử và giao dịch</h2><div class="small muted" style="margin-bottom:8px">Link do Dsmart POS gửi kèm khi báo thanh toán. Khách mở được từ màn hình sau thanh toán, bill và email.</div>
             ${d.transaction.invoiceUrl && html`<div class="item"><div class="grow"><div class="name">Hóa đơn điện tử</div><div class="small"><a href=${d.transaction.invoiceUrl} target="_blank" rel="noopener" style="word-break:break-all">${d.transaction.invoiceUrl}</a></div></div></div>`}
             ${d.transaction.transactionUrl && html`<div class="item"><div class="grow"><div class="name">Chi tiết giao dịch</div><div class="small"><a href=${d.transaction.transactionUrl} target="_blank" rel="noopener" style="word-break:break-all">${d.transaction.transactionUrl}</a></div></div></div>`}</div>`}
-          ${d.refunds?.length > 0 && html`<div class="card"><h2>Hoàn trả</h2>${d.refunds.map((r, i) => html`<div class="item" key=${i}><div class="grow"><div class="name">−${fmt.money(r.amount)}${r.reason ? ` · ${r.reason}` : ''}</div><div class="small muted">${fmt.dateTime(r.at)} · mã ${r.ref}${r.lines.length ? ` · ${r.lines.map((l) => `${l.name}${l.qty ? ` × ${l.qty}` : ''}`).join(', ')}` : ''}</div></div></div>`)}</div>`}
-          <div class="card"><h2>Mặt hàng (${t.itemCount})</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Sản phẩm</th><th class="r">Đơn giá</th><th class="r">SL</th><th class="r">Thành tiền</th></tr></thead>
-            <tbody>${(t.items || []).map((i, k) => html`<tr key=${k}><td class="wrap"><b>${i.name}</b><div class="sub">${i.sku}${i.ageRestricted ? ' · hạn chế độ tuổi' : ''}</div></td><td class="r">${fmt.money(i.kgPrice ?? i.price ?? i.unit_price)}${i.weighed ? ' / kg' : i.unit ? ` / ${i.unit}` : ''}</td><td class="r">${i.qty}</td><td class="r">${i.weighed ? 'Tính tại quầy' : fmt.money((i.price ?? i.unit_price) * i.qty - (i.discount || 0))}${i.discount ? html`<div class="sub">giảm ${fmt.money(i.discount)}</div>` : ''}</td></tr>`)}</tbody></table></div></div>
-        </div>
-        <div class="stack-lg">
+          <div class="card"><h2>Hóa đơn điện tử</h2>${d.invoices.length ? d.invoices.map((v) => html`<div class="item" key=${v.id}><div class="grow"><div class="name">${v.type === 'company' ? 'Hóa đơn công ty' : 'Hóa đơn bán lẻ'}${v.number ? ` · ${v.number}` : ''}</div><div class="small muted">${v.email || v.tax_code || ''}${v.error ? ` · ${v.error}` : ''}</div></div><${Pill} tone=${v.status === 'issued' ? 'ok' : v.status === 'pending' ? 'warn' : ''}>${({ issued: 'Đã xuất', pending: 'Đang treo', cancelled: 'Đã hủy', cancel_requested: 'Chờ hủy', replaced: 'Đã thay thế' })[v.status] || v.status}<//></div>`) : html`<div class="muted">${t.method === 'basket' ? 'Hóa đơn điện tử không phát hành lúc thanh toán. Khách tự khai báo qua link của nhà cung cấp.' : 'Khách không yêu cầu hóa đơn'}</div>`}</div>` },
+        { id: 'lich-su', label: 'Lịch sử', body: html`
           <div class="card"><h2>Dòng thời gian</h2>${d.events.length ? html`<div class="tl wide">${d.events.map((e, k) => html`<div key=${k}><span class="muted xs num">${fmt.time(e.ts)}</span><span class=${`pt ${e.tone === 'warn' ? 'warn' : e.tone === 'ok' ? 'ok' : e.tone === 'info' ? 'info' : e.tone === 'err' ? 'err' : ''}`}></span><span>${e.text}<div class="xs muted">${fmt.date(e.ts)}</div></span></div>`)}</div>` : html`<div class="muted">Chưa có sự kiện</div>`}</div>
-          <div class="card"><h2>Thanh toán</h2>${d.payments.length ? d.payments.map((p) => html`<div class="item" key=${p.id}><div class="grow"><div class="name">${fmt.method(p.method)}${p.kind === 'extra' ? ' (thu bổ sung)' : p.kind === 'refund' ? ' (hoàn trả)' : ''}</div><div class="small muted">${fmt.dateTime(p.at)} · ${payerLabel(p.by)}${p.cashReceived ? ` · khách đưa ${fmt.money(p.cashReceived)}, thối ${fmt.money(p.change)}` : ''}</div></div><div class="b">${fmt.money(p.amount)}</div>${p.voided && html`<${Pill} tone="err">Đã hủy<//>`}</div>`) : html`<div class="muted">Chưa thu tiền</div>`}</div>
-          ${gd && html`<div class="card"><h2>Kiểm tra ngẫu nhiên</h2>${d.checks.length ? d.checks.map((c) => html`<div class="item" key=${c.id}><div class="grow"><div class="name">${c.result === 'match' ? 'Khớp' : c.result === 'mismatch' ? 'Chênh lệch' : c.result}${c.amount ? ` · ${fmt.money(c.amount)}` : ''}</div><div class="small muted">${fmt.dateTime(c.at)} · NV ${c.by}${c.note ? ` · ${c.note}` : ''}${c.resolution ? ` · ${c.resolution === 'allow' ? 'đã cho qua' : 'đã từ chối'}${c.resolvedBy ? ` bởi ${c.resolvedBy}` : ''}` : ''}</div></div></div>`) : html`<div class="muted">${t.checkRequired ? 'Đang chờ kiểm tra' : 'Không bị chọn kiểm tra'}</div>`}</div>`}
-          <div class="card"><h2>Hóa đơn điện tử</h2>${d.invoices.length ? d.invoices.map((v) => html`<div class="item" key=${v.id}><div class="grow"><div class="name">${v.type === 'company' ? 'Hóa đơn công ty' : 'Hóa đơn bán lẻ'}${v.number ? ` · ${v.number}` : ''}</div><div class="small muted">${v.email || v.tax_code || ''}${v.error ? ` · ${v.error}` : ''}</div></div><${Pill} tone=${v.status === 'issued' ? 'ok' : v.status === 'pending' ? 'warn' : ''}>${({ issued: 'Đã xuất', pending: 'Đang treo', cancelled: 'Đã hủy', cancel_requested: 'Chờ hủy', replaced: 'Đã thay thế' })[v.status] || v.status}<//></div>`) : html`<div class="muted">${t.method === 'basket' ? 'Hóa đơn điện tử không phát hành lúc thanh toán. Khách tự khai báo qua link của nhà cung cấp.' : 'Khách không yêu cầu hóa đơn'}</div>`}</div>
-          ${canVoid && html`<div class="card"><h2>Hành động quản lý</h2><p class="small muted">${gd ? 'Hủy khi thu nhầm hoặc khách trả hàng trước khi ra cổng.' : 'Hủy khi thu nhầm hoặc khách trả hàng.'}</p>${t.posOrderRef && html`<${Banner} tone="info" icon="info">Giao dịch này thu qua Dsmart POS. Hủy ở đây chỉ trừ trong BRG, bạn cần hủy cả đơn trên Dsmart POS.<//>`}<button class="btn danger-line" onClick=${() => setVoiding(true)}><${Icon} name="trash"/>Hủy giao dịch</button></div>`}
-        </div>
-      </div>
+          ${gd && html`<div class="card"><h2>Kiểm tra ngẫu nhiên</h2>${d.checks.length ? d.checks.map((c) => html`<div class="item" key=${c.id}><div class="grow"><div class="name">${c.result === 'match' ? 'Khớp' : c.result === 'mismatch' ? 'Chênh lệch' : c.result}${c.amount ? ` · ${fmt.money(c.amount)}` : ''}</div><div class="small muted">${fmt.dateTime(c.at)} · NV ${c.by}${c.note ? ` · ${c.note}` : ''}${c.resolution ? ` · ${c.resolution === 'allow' ? 'đã cho qua' : 'đã từ chối'}${c.resolvedBy ? ` bởi ${c.resolvedBy}` : ''}` : ''}</div></div></div>`) : html`<div class="muted">${t.checkRequired ? 'Đang chờ kiểm tra' : 'Không bị chọn kiểm tra'}</div>`}</div>`}` }
+      ]}/>
       ${releasing && po && html`<${ReleaseDialog} order=${po} onClose=${() => setReleasing(false)} onDone=${() => { st.reload(); loadPo(); }}/>`}
       ${voiding && html`<${VoidDialog} tx=${t} onClose=${() => setVoiding(false)} onDone=${st.reload}/>`}
       ${resolve && html`<${Confirm} title=${resolve === 'allow' ? 'Cho khách qua cổng?' : 'Từ chối cho qua?'} text=${resolve === 'allow' ? 'Khách sẽ được ghi nhận ra cổng.' : 'Khách sẽ phải quay lại quầy để xử lý chênh lệch.'} ok=${resolve === 'allow' ? 'Cho qua' : 'Từ chối'} danger=${resolve === 'deny'} busy=${busy} onOk=${() => decide(resolve)} onCancel=${() => setResolve(null)}>
@@ -184,7 +185,7 @@ export function PosOrders({ ctx }) {
     <${StoreBar} ...${ctx}/>
     ${!isPos(cfg) && html`<${Banner} tone="info" icon="info" title="Chi nhánh này chưa thu tiền qua Dsmart POS">
       Hiện chi nhánh tự thu trong BRG. Để dùng Dsmart POS: tạo khóa API cho Dsmart POS ở mục Tích hợp, rồi đổi "Thu tiền" sang "Qua Dsmart POS" ở mục Chi nhánh & tính năng${me?.role === 'chain_admin' ? '' : ' (nhờ quản trị chuỗi)'}.
-      ${me?.role === 'chain_admin' && html`<div class="row wrap" style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations')}>Tới Tích hợp</button><button class="btn sm line" onClick=${() => go('/stores')}>Tới Chi nhánh</button></div>`}<//>`}
+      ${me?.role === 'chain_admin' && html`<div class="row wrap" style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations?tab=dsmart')}>Tới Tích hợp</button><button class="btn sm line" onClick=${() => go('/stores')}>Tới Chi nhánh</button></div>`}<//>`}
     ${differs > 0 && html`<${Banner} tone="err" title=${`${differs} đơn lệch tiền`}>Số tiền Dsmart POS khác tổng BRG. Mở đơn để đối chiếu với Dsmart POS.<//>`}
     ${longWait > 0 && html`<${Banner} title=${`${longWait} đơn chờ lâu`}>Dsmart POS đã nhận giỏ hơn 10 phút mà chưa báo kết quả. Nếu Dsmart POS gặp sự cố, mở đơn hoặc bấm "Nhả giỏ" để thu lại.<//>`}
     <div class="card tight"><div class="toolbar"><div class="chips" role="group" aria-label="Lọc trạng thái">${FILTERS.map(([k, l]) => html`<button key=${k} class=${`chip ${status === k ? 'on' : ''}`} aria-pressed=${status === k} onClick=${() => setStatus(k)}>${l}</button>`)}</div></div></div>
@@ -194,8 +195,8 @@ export function PosOrders({ ctx }) {
       <div class="card"><div class="tblwrap"><table class="tbl" id="pos-orders"><thead><tr><th>Giờ nhận</th><th>Mã giỏ</th><th>Mã đơn Dsmart POS</th><th>Trạng thái</th><th class="r">Tổng BRG</th><th class="r">Số tiền Dsmart POS</th><th>Thu ngân / quầy</th><th></th></tr></thead>
         <tbody>${orders.map((o) => {
           const long = waitedLong(o.posStatus, o.claimedAt);
-          return html`<tr class=${`click ${o.differs ? 'differs' : ''}`} key=${o.transactionId} tabindex="0" onClick=${() => go(`/transactions/${o.transactionId}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/transactions/${o.transactionId}`)}>
-            <td>${fmt.when(o.claimedAt)}</td><td><b>${o.code}</b></td><td>${o.posOrderRef}</td>
+          return html`<tr class=${`click fold ${o.differs ? 'differs' : ''}`} key=${o.transactionId} tabindex="0" onClick=${() => go(`/transactions/${o.transactionId}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/transactions/${o.transactionId}`)}>
+            <td>${fmt.when(o.claimedAt)}<${Fold} name=${o.code} sum=${html`<b>${o.code}</b><b class=${o.differs ? 'differs-amt' : ''}>${fmt.money(o.posAmount ?? o.brgTotal)}</b>${posPill(o.posStatus)}`} open=${!!long}/></td><td><b>${o.code}</b></td><td>${o.posOrderRef}</td>
             <td>${posPill(o.posStatus)} ${long && html`<${Pill} tone="warn">Chờ lâu<//>`}</td>
             <td class="r">${fmt.money(o.brgTotal)}</td>
             <td class="r">${o.posAmount == null ? html`<span class="muted">–</span>` : o.differs ? html`<span class="differs-amt">${fmt.money(o.posAmount)}</span><div class="xs differs-amt">Lệch ${o.posAmount > o.brgTotal ? '+' : '−'}${fmt.money(Math.abs(o.posAmount - o.brgTotal))}</div>` : fmt.money(o.posAmount)}</td>
@@ -257,19 +258,17 @@ export function RandomCheck({ ctx }) {
   const dirty = st.data && f && (f.randomCheckRate !== st.data.rules.rate || f.rateFirstTime !== st.data.rules.firstTime || f.rateHighValue !== st.data.rules.highValue || Number(f.highValueThreshold) !== st.data.rules.threshold);
   return html`<div class="stack-lg"><${PageHead} title="Kiểm tra ngẫu nhiên" sub="Tỷ lệ khách bị gọi kiểm tra giỏ hàng khi qua cổng"/>
     <${StoreBar} ...${ctx}/>
-    ${ng && html`<${Banner} tone="info" icon="info" title="Không có kiểm tra ngẫu nhiên">Chi nhánh này không dùng bảo vệ ở cổng ra, nên không có kiểm tra ngẫu nhiên. Bạn vẫn xem được số liệu cũ bên dưới.<//>`}
-    <${Async} state=${st}>${(d) => f && html`<div class="two">
-      <div class="card"><h2>Tỷ lệ kiểm tra</h2>
+    ${ng && html`<${Banner} tone="info" icon="info" title="Không có kiểm tra ngẫu nhiên">Chi nhánh này không dùng bảo vệ ở cổng ra, nên không có kiểm tra ngẫu nhiên. Bạn vẫn xem được số liệu cũ ở tab 7 ngày gần nhất.<//>`}
+    <${Async} state=${st}>${(d) => f && html`<${Tabs} label="Kiểm tra ngẫu nhiên" tabs=${[{ id: 'ty-le', label: 'Tỷ lệ kiểm tra', body: html`<div class="card"><h2>Tỷ lệ kiểm tra</h2>
         <${RateSlider} label="Tỷ lệ mặc định" hint="Áp dụng cho mọi giỏ hàng" value=${f.randomCheckRate} onChange=${(v) => setF({ ...f, randomCheckRate: v })} disabled=${ng}/>
         <${RateSlider} label="Khách lần đầu" hint="Khách chưa từng mua bằng Scan & Go" value=${f.rateFirstTime} onChange=${(v) => setF({ ...f, rateFirstTime: v })} disabled=${ng}/>
         <${RateSlider} label="Giỏ hàng giá trị cao" hint="Áp dụng khi giỏ từ ngưỡng bên dưới" value=${f.rateHighValue} onChange=${(v) => setF({ ...f, rateHighValue: v })} disabled=${ng}/>
         <${Field} label="Ngưỡng giỏ giá trị cao (₫)"><input class="input num" type="number" min="0" step="10000" value=${f.highValueThreshold} onInput=${(e) => setF({ ...f, highValueThreshold: e.target.value })} aria-label="Ngưỡng giỏ giá trị cao" disabled=${ng}/><//>
         <button class="btn primary" disabled=${busy || !dirty || ng} onClick=${save}>${busy ? html`<${Spinner} sm/>` : 'Lưu thay đổi'}</button>
-        <${Banner} tone="brand" icon="info" title="Gợi ý">Bắt đầu với tỷ lệ cao (20–30%) trong vài tuần đầu, theo dõi chênh lệch rồi giảm dần khi tỷ lệ chênh lệch thấp.<//></div>
-      <div class="card"><h2>7 ngày gần nhất</h2><div class="tiles">
+        <${Banner} tone="brand" icon="info" title="Gợi ý">Bắt đầu với tỷ lệ cao (20–30%) trong vài tuần đầu, theo dõi chênh lệch rồi giảm dần khi tỷ lệ chênh lệch thấp.<//></div>` }, { id: 'ket-qua', label: '7 ngày gần nhất', body: html`<div class="card"><h2>7 ngày gần nhất</h2><div class="tiles">
         <${Tile} k="Giao dịch đã thu" v=${fmt.num(d.last7.transactions)}/><${Tile} k="Lượt kiểm tra" v=${fmt.num(d.last7.checks)}/>
         <${Tile} k="Chênh lệch" v=${fmt.num(d.last7.mismatches)}/><${Tile} k="Tỷ lệ chênh lệch" v=${fmt.pct(d.last7.mismatchRate)}/></div>
-        <div class="hint">Tỷ lệ chênh lệch = số lần chênh lệch / số lượt kiểm tra. Tỷ lệ thực tế lượt kiểm tra trên giao dịch: ${d.last7.transactions ? fmt.pct(d.last7.checks / d.last7.transactions) : '–'}.</div></div></div>`}<//></div>`;
+        <div class="hint">Tỷ lệ chênh lệch = số lần chênh lệch / số lượt kiểm tra. Tỷ lệ thực tế lượt kiểm tra trên giao dịch: ${d.last7.transactions ? fmt.pct(d.last7.checks / d.last7.transactions) : '–'}.</div></div>` }]}/>`}<//></div>`;
 }
 
 // ============================== A10 Đối soát ==============================
@@ -327,12 +326,11 @@ export function Reconcile({ ctx }) {
       ${pos.data && (() => { const bad = pos.data.orders.filter((o) => o.differs); return bad.length === 0 ? html`<div class="small" style="margin-top:6px">Không có đơn Dsmart POS nào lệch tiền.</div>` : html`<div class="tblwrap" style="margin-top:8px" id="pos-differs"><table class="tbl"><thead><tr><th>Mã giỏ</th><th>Mã đơn Dsmart POS</th><th class="r">Tổng BRG</th><th class="r">Số tiền Dsmart POS</th><th class="r">Lệch</th></tr></thead>
         <tbody>${bad.map((o) => html`<tr class="click differs" key=${o.transactionId} onClick=${() => go(`/transactions/${o.transactionId}`)}><td><b>${o.code}</b></td><td>${o.posOrderRef}</td><td class="r">${fmt.money(o.brgTotal)}</td><td class="r differs-amt">${fmt.money(o.posAmount)}</td><td class="r differs-amt">${o.posAmount > o.brgTotal ? '+' : '−'}${fmt.money(Math.abs(o.posAmount - o.brgTotal))}</td></tr>`)}</tbody></table></div>`; })()}<//>`}
     <${Async} state=${st}>${(d) => html`
-      <div class="card"><h2>Ca làm trong ngày</h2>${d.shifts.length === 0 ? html`<div class="muted">Không có ca nào trong ngày này.</div>` : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Nhân viên</th><th>Ca</th><th>Giờ</th><th class="r">Tiền mặt hệ thống</th><th class="r">Đếm thực tế</th><th class="r">Chênh lệch</th><th>Ghi chú</th></tr></thead>
-        <tbody>${d.shifts.map((s) => html`<tr key=${s.id}><td><b>${s.name}</b><div class="sub">${s.staffId}</div></td><td>${SHIFT_VI[s.kind] || s.kind}</td>
+      <${Tabs} label="Đối soát" tabs=${[{ id: 'ca-lam', label: 'Tiền mặt theo ca', count: d.shifts.length, body: html`<div class="card"><h2>Ca làm trong ngày</h2>${d.shifts.length === 0 ? html`<div class="muted">Không có ca nào trong ngày này.</div>` : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Nhân viên</th><th>Ca</th><th>Giờ</th><th class="r">Tiền mặt hệ thống</th><th class="r">Đếm thực tế</th><th class="r">Chênh lệch</th><th>Ghi chú</th></tr></thead>
+        <tbody>${d.shifts.map((s) => html`<tr class="fold" key=${s.id}><td><b>${s.name}</b><div class="sub">${s.staffId}</div><${Fold} name=${s.name} sum=${html`<span>${SHIFT_VI[s.kind] || s.kind}</span><b>${fmt.money(s.systemCash)}</b>${s.open ? html`<${Pill} tone="info">Đang mở<//>` : s.diff == null ? null : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}`}/></td><td>${SHIFT_VI[s.kind] || s.kind}</td>
           <td>${fmt.time(s.startedAt)} – ${s.open ? html`<${Pill} tone="info">Đang mở<//>` : fmt.time(s.endedAt)}</td>
           <td class="r">${fmt.money(s.systemCash)}</td><td class="r">${s.countedCash == null ? '–' : fmt.money(s.countedCash)}</td>
-          <td class="r">${s.diff == null ? '–' : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}</td><td class="wrap">${s.note || ''}</td></tr>`)}</tbody></table></div>`}</div>
-      <div class="card"><h2>Chuyển khoản</h2><div class="grid2"><${Tile} k="Tổng theo hệ thống" v=${fmt.money(d.transfer.systemTotal)}/><${Tile} k="Số giao dịch" v=${fmt.num(d.transfer.count)}/></div>
+          <td class="r">${s.diff == null ? '–' : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}</td><td class="wrap">${s.note || ''}</td></tr>`)}</tbody></table></div>`}</div>` }, { id: 'chuyen-khoan', label: 'Chuyển khoản', count: d.transfer.statement ? (d.transfer.statement.onlySystem.length + d.transfer.statement.onlyStatement.length || null) : null, tone: 'err', body: html`<div class="card"><h2>Chuyển khoản</h2><div class="grid2"><${Tile} k="Tổng theo hệ thống" v=${fmt.money(d.transfer.systemTotal)}/><${Tile} k="Số giao dịch" v=${fmt.num(d.transfer.count)}/></div>
         <hr class="divider"/>
         <div class="b">Tải lên sao kê ngân hàng</div>
         <div class="small muted">Dán nội dung CSV hoặc chọn file. Mỗi dòng gồm hai cột: số tiền, nội dung chuyển khoản. Dấu phân cách có thể là phẩy hoặc chấm phẩy; dòng tiêu đề tự bỏ qua.</div>
@@ -342,7 +340,7 @@ export function Reconcile({ ctx }) {
           ${text && html`<span class="small muted">Đọc được <b>${parsed.lines.length}</b> dòng, tổng ${fmt.money(parsed.lines.reduce((a, l) => a + l.amount, 0))}${parsed.skipped ? `, bỏ qua ${parsed.skipped} dòng` : ''}</span>`}
           <button class="btn sm primary end" disabled=${busy || !parsed.lines.length} onClick=${upload}>${busy ? html`<${Spinner} sm/>` : 'Đối chiếu'}</button></div>
         ${d.transfer.statement && html`<${Statement} s=${d.transfer.statement} sys=${d.transfer.systemTotal}/>`}
-      </div>`}<//></div>`;
+      </div>` }]}/>`}<//></div>`;
 }
 
 function Statement({ s, sys }) {

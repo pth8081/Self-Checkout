@@ -535,6 +535,7 @@ export default async function adminRoutes(app) {
         },
         einvoice: { provider: ctx.invoicer.name, configured: ctx.invoicer.name !== 'mock', failNext: !!einv.failNext,
           pending: db.prepare(`SELECT COUNT(*) n FROM invoices WHERE status='pending'`).get().n, issued: db.prepare(`SELECT COUNT(*) n FROM invoices WHERE status='issued'`).get().n },
+        priceApi: priceStatus(ctx),
         transfer: { qrProvider: 'self', providerAvailable: false },
         posApi: (() => {
           const since = new Date(Date.now() - 86400_000).toISOString();

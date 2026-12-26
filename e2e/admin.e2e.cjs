@@ -27,6 +27,7 @@ let ADMIN_TOKEN;
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('pageerror', (e) => errs.push('PAGEERR ' + e.message));
   const go = async (h) => { await p.evaluate((x) => (location.hash = x), h); await p.waitForTimeout(700); };
+  const tab = async (id, pg = p) => { await pg.click(`#tab-${id}`); await pg.waitForTimeout(150); };
   const shot = (n) => p.screenshot({ path: `${SP}/shots/${n}.png`, fullPage: true });
   const login = async (acct, pw, totp) => {
     await p.fill('[aria-label="Tài khoản hoặc email"]', acct); await p.fill('[aria-label="Mật khẩu"]', pw);
@@ -75,6 +76,7 @@ let ADMIN_TOKEN;
 
   // --- Tích hợp ---
   await go('/integrations');
+  await p.waitForSelector('#tab-thu-tien'); await tab('thu-tien');
   await p.selectOption('#tf-store', 'Q7');
   await p.fill('[aria-label="Chủ tài khoản"]', 'CONG TY BRG'); await p.click('text=Lưu thông tin ngân hàng'); await p.waitForTimeout(700);
   const cfg = (await j('GET', '/api/a/stores', null, { authorization: 'Bearer ' + ADMIN_TOKEN })).stores.find((s) => s.id === 'Q7');
@@ -82,9 +84,12 @@ let ADMIN_TOKEN;
   await p.fill('[aria-label="Mã ngân hàng BIN"]', '123'); await p.click('text=Lưu thông tin ngân hàng');
   ok('BIN sai báo lỗi', (await p.locator('.errtext').first().textContent()).includes('6 chữ số'));
   await p.fill('[aria-label="Mã ngân hàng BIN"]', '970436');
+  await tab('ton-kho');
   await p.fill('[aria-label="Ngưỡng cảnh báo Chi nhánh Quận 7"]', '9'); await p.locator('tr:has-text("Chi nhánh Quận 7") td:nth-child(5) button:has-text("Lưu")').click(); await p.waitForTimeout(600);
   ok('lưu ngưỡng POS', (await j('GET', '/api/a/stores', null, { authorization: 'Bearer ' + ADMIN_TOKEN })).stores.find((s) => s.id === 'Q7').config.posStaleMinutes === 9);
   await p.locator('tr:has-text("Chi nhánh Quận 7") button:has-text("Đồng bộ ngay")').click(); await p.waitForTimeout(500);
+  await tab('thu-tien'); ok('chuyển tab không mất ô đang nhập', (await p.inputValue('[aria-label="Mã ngân hàng BIN"]')) === '970436');
+  await tab('thu-nghiem');
   await p.selectOption('[aria-label="Chi nhánh thử nghiệm"]', 'Q7'); await p.waitForTimeout(500);
   await p.fill('[aria-label="Giá"]', '17000'); await p.click('text=Áp dụng & đồng bộ'); await p.waitForTimeout(700);
   ok('dev tool đổi giá', (await j('GET', '/api/a/dev/pos-products?storeId=Q7', null, { authorization: 'Bearer ' + ADMIN_TOKEN })).products.some((x) => x.price === 17000));
@@ -104,6 +109,7 @@ let ADMIN_TOKEN;
   await row.locator('button:has-text("Quản lý")').click(); await p.click('text=Đặt lại mã PIN'); await p.fill('[aria-label="Mã PIN mới"]', '9876'); await p.click('.sheet button[type=submit]'); await p.waitForTimeout(500);
   await shot('users-d');
   // 2FA
+  await tab('cua-toi');
   await p.click('button.primary:has-text("Bật xác thực 2 bước")'); await p.waitForSelector('#totp-secret');
   const secret = (await p.textContent('#totp-secret')).trim(); ok('hiện secret + QR', secret.length >= 16 && (await p.locator('.sheet svg').count()) > 0);
   await shot('totp');
@@ -142,7 +148,7 @@ let ADMIN_TOKEN;
   ok('Hôm nay có giao dịch', (await p.textContent('main')).includes(tx.code));
   await go('/transactions'); await p.fill('#t-q', tx.code); await p.waitForTimeout(900);
   ok('tìm giao dịch', (await p.locator('tbody tr').count()) === 1);
-  await p.click('tbody tr'); await p.waitForSelector('text=Dòng thời gian'); await shot('tx-detail-d');
+  await p.click('tbody tr'); await p.waitForSelector('#tab-lich-su'); await tab('lich-su'); ok('chi tiết: tab Lịch sử', await p.isVisible('text=Dòng thời gian')); await tab('tom-tat'); await shot('tx-detail-d');
   await p.click('button:has-text("Hủy giao dịch")'); await p.click('.sheet button:has-text("Hủy giao dịch")'); await p.waitForTimeout(300);
   ok('hủy cần lý do', (await p.locator('.sheet .errtext').textContent()).includes('lý do'));
   await p.fill('[aria-label="Lý do hủy"]', 'Thu nhầm'); await p.click('.sheet button:has-text("Hủy giao dịch")'); await p.waitForTimeout(800);
@@ -162,7 +168,7 @@ let ADMIN_TOKEN;
   await shot('random-d');
 
   // --- Đối soát ---
-  await go('/reconcile'); await p.waitForTimeout(500);
+  await go('/reconcile'); await p.waitForTimeout(500); await tab('chuyen-khoan');
   const csv = `Số tiền;Nội dung\n${tx2.total.toLocaleString('vi-VN')};${tx2.transferContent} chuyen khoan\n"1.250.000";Khach khac\n`;
   await p.fill('[aria-label="Nội dung sao kê CSV"]', csv); await p.waitForTimeout(200);
   ok('phân tích sao kê', (await p.textContent('main')).includes('Đọc được 2 dòng'));
@@ -181,6 +187,7 @@ let ADMIN_TOKEN;
 
   // tắt 2FA
   await go('/users');
+  await tab('cua-toi');
   await p.locator('.card:has-text("Bảo mật đăng nhập của tôi") button:has-text("Quản lý bảo mật")').click(); await p.click('button:has-text("Gỡ xác thực 2 bước")');
   await p.waitForTimeout(31000); // mỗi mã chỉ dùng một lần: chờ sang bước 30 giây kế tiếp để có mã chưa dùng
   await p.fill('[aria-label="Mã 6 số hiện tại"]', totpNow(secret, Date.now() + 30000)); await p.click('.sheet button.danger'); await p.waitForTimeout(900); // gỡ cần nhập mã hiện tại
@@ -215,7 +222,16 @@ let ADMIN_TOKEN;
     if (over > 1) ok('mobile tràn ngang ' + h, false, String(over));
     await mp.screenshot({ path: `${SP}/shots/m2${h.replace('/', '-')}.png`, fullPage: true });
   }
+  // subtab giữ trong địa chỉ, thẻ thu gọn trên điện thoại
+  await mp.evaluate(() => (location.hash = '/users')); await mp.waitForSelector('#tab-phan-quyen'); await tab('phan-quyen', mp);
+  await mp.reload(); await mp.waitForSelector('#tab-phan-quyen'); ok('tải lại vẫn đúng tab', (await mp.getAttribute('#tab-phan-quyen', 'aria-selected')) === 'true');
+  await tab('tai-khoan', mp);
+  const card = mp.locator('#panel-tai-khoan tbody tr').first(), cell = card.locator('button:has-text("Quản lý")');
+  ok('thẻ thu gọn: ẩn các cột, còn tóm tắt', !(await cell.isVisible()) && await card.locator('.foldsum').isVisible());
+  await card.click({ position: { x: 20, y: 20 } }); await mp.waitForTimeout(150); ok('bấm thẻ thì mở đủ', await cell.isVisible());
+  await card.locator('.foldbtn').click(); await mp.waitForTimeout(150); ok('bấm mũi tên thì thu lại', !(await cell.isVisible()));
   await mp.evaluate(() => (location.hash = '/transactions')); await mp.waitForTimeout(600);
+  await mp.locator('tbody tr .foldbtn').first().click(); await mp.waitForTimeout(150); ok('mũi tên không mở trang chi tiết', (await mp.evaluate(() => location.hash)) === '#/transactions' && await mp.locator('tbody tr').first().locator('td').nth(2).isVisible());
   await mp.locator('tbody tr').first().click(); await mp.waitForTimeout(700); ok('chi tiết GD không tràn ngang', !(await mp.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))); await mp.screenshot({ path: `${SP}/shots/m2-txdetail.png`, fullPage: true });
 
   console.log('Lỗi console:', errs);
