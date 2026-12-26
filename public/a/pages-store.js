@@ -1,15 +1,23 @@
 // Các trang theo chi nhánh: hôm nay, giao dịch, truy vết, ca làm, kiểm tra ngẫu nhiên, đối soát, mã không tìm thấy.
 import { html, useState, useEffect, useRef, useAsync, usePoll, fmt, go, toast, Sheet, Field, Spinner, Header, todayStr } from '/shared/lib.js';
-import { api, ROLE_VI, SHIFT_VI, PageHead, Tabs, Fold, Tile, Async, StoreBar, useBusy, useDebounced, addDays, dm, dayName, txPill, exitPill, posPill, cfgOf, isPos, noGuard, payerLabel, Icon, Pill, Banner, Empty, Confirm, ErrorBox, Loading } from '/a/common.js';
+import { api, ROLE_VI, SHIFT_VI, PageHead, Tabs, Fold, Tile, Async, StoreBar, useBusy, useDebounced, addDays, dm, dayName, txPill, exitPill, posPill, cfgOf, isPos, noGuard, ALL, payerLabel, Icon, Pill, Banner, Empty, Confirm, ErrorBox, Loading } from '/a/common.js';
 
+const nameOf = (stores, id) => stores.find((s) => s.id === id)?.name || id;
 const sq = (storeId, extra = '') => `storeId=${encodeURIComponent(storeId)}${extra}`;
 
-function TxTable({ list, empty, hideExit }) {
+function TxTable({ list, empty, hideExit, stores }) { // stores: truyền vào khi xem toàn chuỗi để hiện tên chi nhánh
   if (!list.length) return html`<${Empty} icon="receipt" title=${empty || 'Chưa có giao dịch'} text="Giao dịch sẽ hiện ở đây khi khách bắt đầu thanh toán."/>`;
-  return html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Mã giỏ hàng</th><th>Thời gian</th><th class="r">Số mặt hàng</th><th class="r" title="Đã thanh toán: số tiền Dsmart POS thu. Chưa thanh toán: tạm tính">Tổng tiền</th><th>Hình thức</th><th>Trạng thái</th>${!hideExit && html`<th>Cổng ra</th>`}</tr></thead>
+  return html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Mã giỏ hàng</th>${stores && html`<th>Chi nhánh</th>`}<th>Thời gian</th><th class="r">Số mặt hàng</th><th class="r" title="Đã thanh toán: số tiền Dsmart POS thu. Chưa thanh toán: tạm tính">Tổng tiền</th><th>Hình thức</th><th>Trạng thái</th>${!hideExit && html`<th>Cổng ra</th>`}</tr></thead>
     <tbody>${list.map((t) => html`<tr class="click fold" key=${t.id} tabindex="0" onClick=${() => go(`/transactions/${t.id}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/transactions/${t.id}`)}>
-      <td><b>${t.code}</b><${Fold} name=${t.code} sum=${html`<b>${fmt.money((t.status === 'paid' || t.status === 'voided') && t.posAmount != null ? t.posAmount : t.total)}</b>${!['paid', 'voided', 'cancelled'].includes(t.status) && html`<span>tạm tính</span>`}<span>${fmt.when(t.createdAt)}</span>${txPill(t.status)}${!hideExit && (t.exitStatus === 'held' || t.exitStatus === 'denied') && exitPill(t.exitStatus)}`}/></td><td>${fmt.when(t.createdAt)}</td><td class="r">${t.itemCount}</td><td class="r">${fmt.money((t.status === 'paid' || t.status === 'voided') && t.posAmount != null ? t.posAmount : t.total)}${!['paid', 'voided', 'cancelled'].includes(t.status) ? html`<div class="xs muted">tạm tính</div>` : null}</td><td>${fmt.method(t.method)}</td><td>${txPill(t.status)}</td>
+      <td><b>${t.code}</b>${stores && html`<div class="sub phone-only">${nameOf(stores, t.storeId)}</div>`}<${Fold} name=${t.code} sum=${html`<b>${fmt.money((t.status === 'paid' || t.status === 'voided') && t.posAmount != null ? t.posAmount : t.total)}</b>${!['paid', 'voided', 'cancelled'].includes(t.status) && html`<span>tạm tính</span>`}<span>${fmt.when(t.createdAt)}</span>${txPill(t.status)}${!hideExit && (t.exitStatus === 'held' || t.exitStatus === 'denied') && exitPill(t.exitStatus)}`}/></td>${stores && html`<td>${nameOf(stores, t.storeId)}</td>`}<td>${fmt.when(t.createdAt)}</td><td class="r">${t.itemCount}</td><td class="r">${fmt.money((t.status === 'paid' || t.status === 'voided') && t.posAmount != null ? t.posAmount : t.total)}${!['paid', 'voided', 'cancelled'].includes(t.status) ? html`<div class="xs muted">tạm tính</div>` : null}</td><td>${fmt.method(t.method)}</td><td>${txPill(t.status)}</td>
       ${!hideExit && html`<td>${t.status === 'paid' || t.exitStatus !== 'none' ? exitPill(t.exitStatus) : html`<span class="muted">–</span>`}</td>`}</tr>`)}</tbody></table></div>`;
+}
+
+/** Như useState nhưng giá trị còn nguyên khi đổi chi nhánh trong cùng trang (xem keep ở app.js): đang xem ngày hay tuần nào thì bấm vào chi nhánh vẫn ở ngày hay tuần đó. */
+function useKept(ctx, name, init) {
+  const box = ctx.keep.current.v;
+  const [v, setV] = useState(name in box ? box[name] : init);
+  return [v, (x) => { ctx.keep.current.v[name] = x; setV(x); }];
 }
 
 // ============================== A06 Hôm nay ==============================
@@ -27,7 +35,7 @@ export function Today({ ctx }) {
     ${err && !d && html`<${ErrorBox} error=${err} retry=${load}/>`}
     ${!d && !err && html`<${Loading}/>`}
     ${d && html`
-      ${!ng && d.held > 0 && html`<${Banner} tone="err" title=${`${d.held} ca đang chờ quản lý`}>Mở giao dịch tương ứng để cho qua hoặc từ chối.<//>`}
+      ${(!ng || storeId === ALL) && d.held > 0 && html`<${Banner} tone="err" title=${`${d.held} ca đang chờ quản lý`}>Mở giao dịch tương ứng để cho qua hoặc từ chối.<//>`}
       <${Tabs} label="Hôm nay" tabs=${[{ id: 'so-lieu', label: 'Số liệu', body: html`<div class="tiles">
         <${Tile} k="Giao dịch" v=${fmt.num(d.tiles.transactions)}/><${Tile} k="Doanh thu" v=${fmt.money(d.tiles.revenue)}/>
         <${Tile} k="Tiền mặt" v=${fmt.money(d.tiles.cash)}/><${Tile} k="Chuyển khoản" v=${fmt.money(d.tiles.transfer)}/>
@@ -35,18 +43,19 @@ export function Today({ ctx }) {
         ${ng ? html`<${Tile} k="Có hàng thêm ở quầy" v=${fmt.num(d.tiles.extraTx)} tone=${d.tiles.extraTx ? 'warn' : ''}/><${Tile} k="Giá trị hàng thêm" v=${fmt.money(d.tiles.extraValue)}/>` : html`<${Tile} k="Lượt kiểm tra" v=${fmt.num(d.tiles.checks)}/><${Tile} k="Chênh lệch" v=${fmt.num(d.tiles.mismatches)}/>`}</div>
       <div class="tiles">
         <${Tile} k="Đang mua sắm" v=${fmt.num(d.inStore)}/><${Tile} k=${isPos(cfgOf(ctx.stores, storeId)) ? 'Giỏ chờ Dsmart POS thu' : 'Giỏ chờ thu'} v=${fmt.num(d.waiting)} tone=${d.waiting ? 'warn' : ''}/>
-        ${!ng && html`<${Tile} k="Ca chờ quản lý" v=${fmt.num(d.held)} tone=${d.held ? 'err' : ''}/>`}</div>
-` }, { id: 'gan-day', label: 'Giao dịch gần đây', body: html`<div class="card"><h2>Giao dịch gần đây</h2><${TxTable} hideExit=${ng} list=${d.recent} empty="Hôm nay chưa có giao dịch"/></div>` }]}/>`}
+        ${(!ng || (storeId === ALL && d.held > 0)) && html`<${Tile} k="Ca chờ quản lý" v=${fmt.num(d.held)} tone=${d.held ? 'err' : ''}/>`}</div>
+` }, ...(d.byStore ? [{ id: 'chi-nhanh', label: 'Từng chi nhánh', count: d.byStore.length, body: html`<div class="card"><h2>Hôm nay theo chi nhánh</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th><th class="r">Đang mua sắm</th><th class="r">Giỏ chờ thu</th></tr></thead>
+        <tbody>${d.byStore.map((x) => html`<tr class="click fold" key=${x.storeId} tabindex="0" onClick=${() => ctx.setStoreId(x.storeId)} onKeyDown=${(e) => e.key === 'Enter' && ctx.setStoreId(x.storeId)}><td><b>${x.name}</b><${Fold} name=${x.name} sum=${html`<b>${fmt.money(x.revenue)}</b><span>${fmt.num(x.transactions)} giao dịch</span>`}/></td><td class="r">${fmt.num(x.transactions)}</td><td class="r">${fmt.money(x.revenue)}</td><td class="r">${fmt.num(x.inStore)}</td><td class="r">${fmt.num(x.waiting)}</td></tr>`)}</tbody></table></div><div class="hint">Bấm vào một chi nhánh để xem riêng chi nhánh đó.</div></div>` }] : []), { id: 'gan-day', label: 'Giao dịch gần đây', body: html`<div class="card"><h2>Giao dịch gần đây</h2><${TxTable} stores=${storeId === ALL && ctx.stores} hideExit=${ng} list=${d.recent} empty="Hôm nay chưa có giao dịch"/></div>` }]}/>`}
   </div>`;
 }
 
 // ============================== Giao dịch ==============================
 export function Transactions({ ctx }) {
   const { storeId } = ctx;
-  const [date, setDate] = useState(todayStr());
-  const [status, setStatus] = useState('');
+  const [date, setDate] = useKept(ctx, 'date', todayStr());
+  const [status, setStatus] = useKept(ctx, 'status', '');
   const [exit, setExit] = useState('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useKept(ctx, 'q', '');
   const dq = useDebounced(q);
   const ng = noGuard(cfgOf(ctx.stores, storeId));
   const st = useAsync(() => api.get(`/transactions?${sq(storeId)}${date ? `&date=${date}` : ''}${status ? `&status=${status}` : ''}${exit ? `&exit=${exit}` : ''}${dq.trim() ? `&q=${encodeURIComponent(dq.trim().replace(/^gh/i, 'SG'))}` : ''}`), [storeId, date, status, exit, dq]);
@@ -58,7 +67,7 @@ export function Transactions({ ctx }) {
       ${!ng && html`<div class="field"><label for="t-ex">Cổng ra</label><select id="t-ex" class="input" value=${exit} onChange=${(e) => setExit(e.target.value)}><option value="">Tất cả</option><option value="exited">Đã ra cổng</option><option value="checking">Đang kiểm tra</option><option value="held">Chờ quản lý</option><option value="none">Chưa ra cổng</option></select></div>`}
       <div class="field grow"><label for="t-q">Tìm mã giỏ hàng</label><input id="t-q" class="input" placeholder="Ví dụ GH-Q7-0012" value=${q} onInput=${(e) => setQ(e.target.value)}/></div>
       ${date && html`<button class="btn sm line" onClick=${() => setDate('')}>Tất cả các ngày</button>`}</div></div>
-    <${Async} state=${st}>${(d) => html`<div class="card"><${TxTable} hideExit=${ng} list=${d.transactions} empty="Không có giao dịch phù hợp"/>${d.transactions.length >= 200 && html`<div class="hint">Chỉ hiện 200 giao dịch mới nhất. Hãy lọc theo ngày để thu hẹp.</div>`}</div>`}<//></div>`;
+    <${Async} state=${st}>${(d) => html`<div class="card"><${TxTable} stores=${storeId === ALL && ctx.stores} hideExit=${ng} list=${d.transactions} empty="Không có giao dịch phù hợp"/>${d.transactions.length >= 200 && html`<div class="hint">Chỉ hiện 200 giao dịch mới nhất. Hãy lọc theo ngày để thu hẹp.</div>`}</div>`}<//></div>`;
 }
 
 // ============================== A07 Truy vết ==============================
@@ -171,7 +180,7 @@ export function TxDetail({ ctx, id }) {
 export function PosOrders({ ctx }) {
   const { storeId, me } = ctx;
   const cfg = cfgOf(ctx.stores, storeId);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useKept(ctx, 'status', '');
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
   const [upd, setUpd] = useState(null);
@@ -184,7 +193,7 @@ export function PosOrders({ ctx }) {
   const FILTERS = [['', 'Tất cả'], ['claimed', 'Đã nhận'], ['paid', 'Đã thanh toán'], ['cancelled', 'Đã hủy']];
   return html`<div class="stack-lg"><${PageHead} title="Đơn Dsmart POS" sub=${upd ? `Đơn thu tiền qua phần mềm Dsmart POS · tự cập nhật mỗi 10 giây · lần cuối ${fmt.time(upd)}` : 'Đang tải'}><//>
     <${StoreBar} ...${ctx}/>
-    ${!isPos(cfg) && html`<${Banner} tone="info" icon="info" title="Chi nhánh này chưa thu tiền qua Dsmart POS">
+    ${!isPos(cfg) && html`<${Banner} tone="info" icon="info" title=${storeId === ALL ? 'Chưa có chi nhánh nào thu tiền qua Dsmart POS' : 'Chi nhánh này chưa thu tiền qua Dsmart POS'}>
       Hiện chi nhánh tự thu trong BRG. Để dùng Dsmart POS: tạo khóa API cho Dsmart POS ở mục Tích hợp, rồi đổi "Thu tiền" sang "Qua Dsmart POS" ở mục Chi nhánh & tính năng${me?.role === 'chain_admin' ? '' : ' (nhờ quản trị chuỗi)'}.
       ${me?.role === 'chain_admin' && html`<div class="row wrap" style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations?tab=dsmart')}>Tới Tích hợp</button><button class="btn sm line" onClick=${() => go('/stores')}>Tới Chi nhánh</button></div>`}<//>`}
     ${differs > 0 && html`<${Banner} tone="err" title=${`${differs} đơn lệch tiền`}>Số tiền Dsmart POS khác tổng BRG. Mở đơn để đối chiếu với Dsmart POS.<//>`}
@@ -197,14 +206,14 @@ export function PosOrders({ ctx }) {
         <tbody>${orders.map((o) => {
           const long = waitedLong(o.posStatus, o.claimedAt);
           return html`<tr class=${`click fold ${o.differs ? 'differs' : ''}`} key=${o.transactionId} tabindex="0" onClick=${() => go(`/transactions/${o.transactionId}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/transactions/${o.transactionId}`)}>
-            <td>${fmt.when(o.claimedAt)}<${Fold} name=${o.code} sum=${html`<b>${o.code}</b><b class=${o.differs ? 'differs-amt' : ''}>${fmt.money(o.posAmount ?? o.brgTotal)}</b>${posPill(o.posStatus)}`} open=${!!long}/></td><td><b>${o.code}</b></td><td>${o.posOrderRef}</td>
+            <td>${fmt.when(o.claimedAt)}${storeId === ALL && html`<div class="sub phone-only">${o.storeName}</div>`}<${Fold} name=${o.code} sum=${html`<b>${o.code}</b><b class=${o.differs ? 'differs-amt' : ''}>${fmt.money(o.posAmount ?? o.brgTotal)}</b>${posPill(o.posStatus)}`} open=${!!long}/></td><td><b>${o.code}</b>${storeId === ALL && html`<div class="sub">${o.storeName}</div>`}</td><td>${o.posOrderRef}</td>
             <td>${posPill(o.posStatus)} ${long && html`<${Pill} tone="warn">Chờ lâu<//>`}</td>
             <td class="r">${fmt.money(o.brgTotal)}</td>
             <td class="r">${o.posAmount == null ? html`<span class="muted">–</span>` : o.differs ? html`<span class="differs-amt">${fmt.money(o.posAmount)}</span><div class="xs differs-amt">Lệch ${o.posAmount > o.brgTotal ? '+' : '−'}${fmt.money(Math.abs(o.posAmount - o.brgTotal))}</div>` : fmt.money(o.posAmount)}</td>
             <td>${[o.cashier, o.terminal].filter(Boolean).join(' / ') || html`<span class="muted">–</span>`}</td>
             <td>${long && html`<button class="btn sm danger-line" onClick=${(e) => { e.stopPropagation(); setRel(o); }}>Nhả giỏ</button>`}</td></tr>`;
         })}</tbody></table></div>
-        ${orders.length >= 200 && html`<div class="hint">Chỉ hiện 200 đơn mới nhất.</div>`}</div>`)}
+        ${orders.length >= 200 && html`<div class="hint">${storeId === ALL ? 'Chỉ hiện 200 đơn, đơn đang chờ Dsmart POS lên trước. Chọn một chi nhánh để xem thêm.' : 'Chỉ hiện 200 đơn mới nhất.'}</div>`}</div>`)}
     ${rel && html`<${ReleaseDialog} order=${rel} onClose=${() => setRel(null)} onDone=${load}/>`}
   </div>`;
 }
@@ -212,7 +221,7 @@ export function PosOrders({ ctx }) {
 // ============================== A08 Nhân viên & ca ==============================
 export function Plans({ ctx }) {
   const { storeId } = ctx;
-  const [ws, setWs] = useState('');
+  const [ws, setWs] = useKept(ctx, 'ws', '');
   const st = useAsync(() => api.get(`/plans?${sq(storeId)}${ws ? `&weekStart=${ws}` : ''}`), [storeId, ws]);
   const [pick, setPick] = useState(null);
   const [busy, run] = useBusy();
@@ -224,9 +233,14 @@ export function Plans({ ctx }) {
   const cfg = cfgOf(ctx.stores, storeId), ng = noGuard(cfg), pm = isPos(cfg);
   const d = st.data;
   const today = todayStr();
-  return html`<div class="stack-lg"><${PageHead} title="Nhân viên & ca" sub=${`Phân ca theo tuần. ${pm && ng ? 'Chi nhánh thu tiền qua Dsmart POS và không dùng cổng ra nên không bắt buộc thu ngân hay người ở cổng.' : pm ? 'Mỗi ca nên có ít nhất một người ở cổng (thu tiền do Dsmart POS lo).' : ng ? 'Mỗi ca nên có ít nhất một thu ngân (chi nhánh không dùng cổng ra).' : 'Mỗi ca nên có ít nhất một thu ngân và một người ở cổng.'}`}/>
+  return html`<div class="stack-lg"><${PageHead} title="Nhân viên & ca" sub=${storeId === ALL ? 'Tổng hợp ca làm theo tuần của các chi nhánh đang bật.' : `Phân ca theo tuần. ${pm && ng ? 'Chi nhánh thu tiền qua Dsmart POS và không dùng cổng ra nên không bắt buộc thu ngân hay người ở cổng.' : pm ? 'Mỗi ca nên có ít nhất một người ở cổng (thu tiền do Dsmart POS lo).' : ng ? 'Mỗi ca nên có ít nhất một thu ngân (chi nhánh không dùng cổng ra).' : 'Mỗi ca nên có ít nhất một thu ngân và một người ở cổng.'}`}/>
     <${StoreBar} ...${ctx}/>
-    <${Async} state=${st}>${(d0) => { const d = { ...d0, warnings: d0.warnings.filter((w) => (w.missing === 'gate' ? !ng : !pm)) }; return html`
+    <${Async} state=${st}>${(d0) => { if (d0.stores) return html`<div class="card"><div class="cardhead"><h2>Tuần ${dm(d0.days[0])} – ${dm(d0.days[6])}</h2>
+        <div class="row"><button class="iconbtn" onClick=${() => setWs(addDays(d0.days[0], -7))} aria-label="Tuần trước"><${Icon} name="chevl"/></button><button class="btn sm line" onClick=${() => setWs('')}>Tuần này</button><button class="iconbtn" onClick=${() => setWs(addDays(d0.days[0], 7))} aria-label="Tuần sau"><${Icon} name="chev"/></button></div></div>
+        <div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="r">Nhân viên</th>${d0.days.map((x) => html`<th class="r" key=${x}>${dayName(x)} ${dm(x)}</th>`)}<th>Tình trạng</th></tr></thead>
+          <tbody>${d0.stores.map((x) => { const p = !x.required ? html`<${Pill}>Không bắt buộc<//>` : x.missing ? html`<${Pill} tone="warn">Thiếu người ${x.missing} ca<//>` : html`<${Pill} tone="ok">Đủ người<//>`; return html`<tr class="click fold" key=${x.storeId} tabindex="0" onClick=${() => ctx.setStoreId(x.storeId)} onKeyDown=${(e) => e.key === 'Enter' && ctx.setStoreId(x.storeId)}><td><b>${x.name}</b><${Fold} name=${x.name} sum=${html`<span>${x.staff} nhân viên</span>${p}`}/></td><td class="r">${x.staff}</td>${x.perDay.map((n, i) => html`<td class="r" key=${i}>${n} người</td>`)}<td>${p}</td></tr>`; })}</tbody></table></div>
+        <div class="hint">Đang xem tổng hợp. Bấm vào một chi nhánh để phân ca.</div></div>`;
+      const d = { ...d0, warnings: d0.warnings.filter((w) => (w.missing === 'gate' ? !ng : !pm)) }; return html`
       ${d.warnings.length > 0 && html`<${Banner} title=${`${d.warnings.length} ca còn thiếu người`}><ul style="margin:6px 0 0;padding-left:18px">${d.warnings.map((w, i) => html`<li key=${i}>${dayName(w.date)} ${dm(w.date)}, ca ${SHIFT_VI[w.kind]}: thiếu ${w.missing === 'cashier' ? 'thu ngân' : 'người ở cổng'}</li>`)}</ul><//>`}
       <div class="card"><div class="cardhead"><h2>Tuần ${dm(d.days[0])} – ${dm(d.days[6])}</h2>
         <div class="row"><button class="iconbtn" onClick=${() => setWs(addDays(d.days[0], -7))} aria-label="Tuần trước"><${Icon} name="chevl"/></button><button class="btn sm line" onClick=${() => setWs('')}>Tuần này</button><button class="iconbtn" onClick=${() => setWs(addDays(d.days[0], 7))} aria-label="Tuần sau"><${Icon} name="chev"/></button></div></div>
@@ -253,14 +267,15 @@ export function RandomCheck({ ctx }) {
   const st = useAsync(() => api.get(`/random-check?${sq(storeId)}`), [storeId]);
   const [f, setF] = useState(null);
   const [busy, run] = useBusy();
-  useEffect(() => { if (st.data) setF({ randomCheckRate: st.data.rules.rate, rateFirstTime: st.data.rules.firstTime, rateHighValue: st.data.rules.highValue, highValueThreshold: st.data.rules.threshold }); }, [st.data]);
+  useEffect(() => { if (st.data?.rules) setF({ randomCheckRate: st.data.rules.rate, rateFirstTime: st.data.rules.firstTime, rateHighValue: st.data.rules.highValue, highValueThreshold: st.data.rules.threshold }); }, [st.data]);
   const save = () => run(async () => { await api.put(`/stores/${storeId}/config`, { ...f, highValueThreshold: Number(f.highValueThreshold) || 0 }); await st.reload(); }, 'Đã lưu tỷ lệ kiểm tra');
   const ng = noGuard(cfgOf(ctx.stores, storeId));
-  const dirty = st.data && f && (f.randomCheckRate !== st.data.rules.rate || f.rateFirstTime !== st.data.rules.firstTime || f.rateHighValue !== st.data.rules.highValue || Number(f.highValueThreshold) !== st.data.rules.threshold);
+  const dirty = st.data?.rules && f && (f.randomCheckRate !== st.data.rules.rate || f.rateFirstTime !== st.data.rules.firstTime || f.rateHighValue !== st.data.rules.highValue || Number(f.highValueThreshold) !== st.data.rules.threshold);
   return html`<div class="stack-lg"><${PageHead} title="Kiểm tra ngẫu nhiên" sub="Tỷ lệ khách bị gọi kiểm tra giỏ hàng khi qua cổng"/>
     <${StoreBar} ...${ctx}/>
-    ${ng && html`<${Banner} tone="info" icon="info" title="Không có kiểm tra ngẫu nhiên">Chi nhánh này không dùng bảo vệ ở cổng ra, nên không có kiểm tra ngẫu nhiên. Bạn vẫn xem được số liệu cũ ở tab 7 ngày gần nhất.<//>`}
-    <${Async} state=${st}>${(d) => f && html`<${Tabs} label="Kiểm tra ngẫu nhiên" tabs=${[{ id: 'ty-le', label: 'Tỷ lệ kiểm tra', body: html`<div class="card"><h2>Tỷ lệ kiểm tra</h2>
+    ${ng && html`<${Banner} tone="info" icon="info" title="Không có kiểm tra ngẫu nhiên">${storeId === ALL ? 'Các chi nhánh đang bật' : 'Chi nhánh này'} không dùng bảo vệ ở cổng ra, nên không có kiểm tra ngẫu nhiên. Bạn vẫn xem được số liệu cũ ở tab 7 ngày gần nhất.<//>`}
+    <${Async} state=${st}>${(d) => (d.stores || f) && html`<${Tabs} label="Kiểm tra ngẫu nhiên" tabs=${[{ id: 'ty-le', label: 'Tỷ lệ kiểm tra', body: d.stores ? html`<div class="card"><h2>Tỷ lệ kiểm tra từng chi nhánh</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="r">Mặc định</th><th class="r">Khách lần đầu</th><th class="r">Giỏ giá trị cao</th><th class="r">Ngưỡng giá trị cao</th><th class="r">Lượt kiểm tra 7 ngày</th><th class="r">Tỷ lệ chênh lệch</th></tr></thead>
+          <tbody>${d.stores.map((x) => html`<tr class="click fold" key=${x.storeId} tabindex="0" onClick=${() => ctx.setStoreId(x.storeId)} onKeyDown=${(e) => e.key === 'Enter' && ctx.setStoreId(x.storeId)}><td><b>${x.name}</b><${Fold} name=${x.name} sum=${html`${x.guard ? html`<b>${fmt.pct(x.rules.rate)}</b>` : html`<${Pill}>Không áp dụng<//>`}<span>chênh lệch ${fmt.pct(x.last7.mismatchRate)}</span>`}/></td>${x.guard ? html`<td class="r">${fmt.pct(x.rules.rate)}</td><td class="r">${fmt.pct(x.rules.firstTime)}</td><td class="r">${fmt.pct(x.rules.highValue)}</td><td class="r">${fmt.money(x.rules.threshold)}</td>` : html`<td class="r muted">Không áp dụng</td><td class="r muted">–</td><td class="r muted">–</td><td class="r muted">–</td>`}<td class="r">${fmt.num(x.last7.checks)}</td><td class="r">${fmt.pct(x.last7.mismatchRate)}</td></tr>`)}</tbody></table></div><div class="hint">Đang xem tổng hợp. Bấm vào một chi nhánh để đổi tỷ lệ.</div></div>` : html`<div class="card"><h2>Tỷ lệ kiểm tra</h2>
         <${RateSlider} label="Tỷ lệ mặc định" hint="Áp dụng cho mọi giỏ hàng" value=${f.randomCheckRate} onChange=${(v) => setF({ ...f, randomCheckRate: v })} disabled=${ng}/>
         <${RateSlider} label="Khách lần đầu" hint="Khách chưa từng mua bằng Scan & Go" value=${f.rateFirstTime} onChange=${(v) => setF({ ...f, rateFirstTime: v })} disabled=${ng}/>
         <${RateSlider} label="Giỏ hàng giá trị cao" hint="Áp dụng khi giỏ từ ngưỡng bên dưới" value=${f.rateHighValue} onChange=${(v) => setF({ ...f, rateHighValue: v })} disabled=${ng}/>
@@ -310,28 +325,30 @@ export function parseStatement(text) {
 
 export function Reconcile({ ctx }) {
   const { storeId } = ctx;
-  const [date, setDate] = useState(todayStr());
+  const [date, setDate] = useKept(ctx, 'date', todayStr());
   const st = useAsync(() => api.get(`/reconcile?${sq(storeId, `&date=${date}`)}`), [storeId, date]);
   const [text, setText] = useState('');
   const [busy, run] = useBusy();
   const file = useRef(null);
   const parsed = parseStatement(text);
   const posMode = isPos(cfgOf(ctx.stores, storeId));
-  const pos = useAsync(() => (posMode ? api.get(`/pos/orders?${sq(storeId)}`) : Promise.resolve(null)), [storeId, posMode]);
+  const pos = useAsync(() => (posMode ? api.get(`/pos/orders?${sq(storeId)}&differs=1`) : Promise.resolve(null)), [storeId, posMode]);
   const onFile = async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setText(await f.text()); } catch { toast('Không đọc được file', 'err'); } e.target.value = ''; };
   const upload = () => run(async () => { await api.post(`/reconcile/statement?${sq(storeId)}`, { date, lines: parsed.lines }); await st.reload(); setText(''); }, 'Đã đối chiếu sao kê');
   return html`<div class="stack-lg"><${PageHead} title="Đối soát" sub="Tiền mặt theo ca và chuyển khoản so với sao kê ngân hàng"/>
     <${StoreBar} ...${ctx}/>
     <div class="card tight"><div class="toolbar"><div class="field"><label for="rc-date">Ngày</label><input id="rc-date" class="input" type="date" value=${date} onChange=${(e) => e.target.value && setDate(e.target.value)}/></div></div></div>
     ${posMode && html`<${Banner} tone="info" icon="info" title="Thu tiền qua Dsmart POS">Tiền thu qua Dsmart POS được đối soát ở Dsmart POS. Dưới đây là đối chiếu từng đơn BRG với Dsmart POS.
-      ${pos.data && (() => { const bad = pos.data.orders.filter((o) => o.differs); return bad.length === 0 ? html`<div class="small" style="margin-top:6px">Không có đơn Dsmart POS nào lệch tiền.</div>` : html`<div class="tblwrap" style="margin-top:8px" id="pos-differs"><table class="tbl"><thead><tr><th>Mã giỏ</th><th>Mã đơn Dsmart POS</th><th class="r">Tổng BRG</th><th class="r">Số tiền Dsmart POS</th><th class="r">Lệch</th></tr></thead>
-        <tbody>${bad.map((o) => html`<tr class="click differs" key=${o.transactionId} onClick=${() => go(`/transactions/${o.transactionId}`)}><td><b>${o.code}</b></td><td>${o.posOrderRef}</td><td class="r">${fmt.money(o.brgTotal)}</td><td class="r differs-amt">${fmt.money(o.posAmount)}</td><td class="r differs-amt">${o.posAmount > o.brgTotal ? '+' : '−'}${fmt.money(Math.abs(o.posAmount - o.brgTotal))}</td></tr>`)}</tbody></table></div>`; })()}<//>`}
+      ${pos.data && (() => { const bad = pos.data.orders.filter((o) => o.differs); return bad.length === 0 ? html`<div class="small" style="margin-top:6px">Không có đơn Dsmart POS nào lệch tiền.</div>` : html`<div class="tblwrap" style="margin-top:8px" id="pos-differs"><table class="tbl"><thead><tr><th>Mã giỏ</th>${storeId === ALL && html`<th>Chi nhánh</th>`}<th>Mã đơn Dsmart POS</th><th class="r">Tổng BRG</th><th class="r">Số tiền Dsmart POS</th><th class="r">Lệch</th></tr></thead>
+        <tbody>${bad.map((o) => html`<tr class="click differs" key=${o.transactionId} onClick=${() => go(`/transactions/${o.transactionId}`)}><td><b>${o.code}</b></td>${storeId === ALL && html`<td>${o.storeName}</td>`}<td>${o.posOrderRef}</td><td class="r">${fmt.money(o.brgTotal)}</td><td class="r differs-amt">${fmt.money(o.posAmount)}</td><td class="r differs-amt">${o.posAmount > o.brgTotal ? '+' : '−'}${fmt.money(Math.abs(o.posAmount - o.brgTotal))}</td></tr>`)}</tbody></table></div>`; })()}<//>`}
     <${Async} state=${st}>${(d) => html`
-      <${Tabs} label="Đối soát" tabs=${[{ id: 'ca-lam', label: 'Tiền mặt theo ca', count: d.shifts.length, body: html`<div class="card"><h2>Ca làm trong ngày</h2>${d.shifts.length === 0 ? html`<div class="muted">Không có ca nào trong ngày này.</div>` : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Nhân viên</th><th>Ca</th><th>Giờ</th><th class="r">Tiền mặt hệ thống</th><th class="r">Đếm thực tế</th><th class="r">Chênh lệch</th><th>Ghi chú</th></tr></thead>
-        <tbody>${d.shifts.map((s) => html`<tr class="fold" key=${s.id}><td><b>${s.name}</b><div class="sub">${s.staffId}</div><${Fold} name=${s.name} sum=${html`<span>${SHIFT_VI[s.kind] || s.kind}</span><b>${fmt.money(s.systemCash)}</b>${s.open ? html`<${Pill} tone="info">Đang mở<//>` : s.diff == null ? null : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}`}/></td><td>${SHIFT_VI[s.kind] || s.kind}</td>
+      <${Tabs} label="Đối soát" tabs=${[{ id: 'ca-lam', label: 'Tiền mặt theo ca', count: d.shifts.length, body: html`<div class="card"><h2>Ca làm trong ngày</h2>${d.shifts.length === 0 ? html`<div class="muted">Không có ca nào trong ngày này.</div>` : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Nhân viên</th>${storeId === ALL && html`<th>Chi nhánh</th>`}<th>Ca</th><th>Giờ</th><th class="r">Tiền mặt hệ thống</th><th class="r">Đếm thực tế</th><th class="r">Chênh lệch</th><th>Ghi chú</th></tr></thead>
+        <tbody>${d.shifts.map((s) => html`<tr class="fold" key=${s.id}><td><b>${s.name}</b><div class="sub">${s.staffId}${storeId === ALL && html`<span class="phone-only"> · ${s.storeName}</span>`}</div><${Fold} name=${s.name} sum=${html`<span>${SHIFT_VI[s.kind] || s.kind}</span><b>${fmt.money(s.systemCash)}</b>${s.open ? html`<${Pill} tone="info">Đang mở<//>` : s.diff == null ? null : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}`}/></td>${storeId === ALL && html`<td>${s.storeName}</td>`}<td>${SHIFT_VI[s.kind] || s.kind}</td>
           <td>${fmt.time(s.startedAt)} – ${s.open ? html`<${Pill} tone="info">Đang mở<//>` : fmt.time(s.endedAt)}</td>
           <td class="r">${fmt.money(s.systemCash)}</td><td class="r">${s.countedCash == null ? '–' : fmt.money(s.countedCash)}</td>
-          <td class="r">${s.diff == null ? '–' : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}</td><td class="wrap">${s.note || ''}</td></tr>`)}</tbody></table></div>`}</div>` }, { id: 'chuyen-khoan', label: 'Chuyển khoản', count: d.transfer.statement ? (d.transfer.statement.onlySystem.length + d.transfer.statement.onlyStatement.length || null) : null, tone: 'err', body: html`<div class="card"><h2>Chuyển khoản</h2><div class="grid2"><${Tile} k="Tổng theo hệ thống" v=${fmt.money(d.transfer.systemTotal)}/><${Tile} k="Số giao dịch" v=${fmt.num(d.transfer.count)}/></div>
+          <td class="r">${s.diff == null ? '–' : s.diff === 0 ? html`<${Pill} tone="ok">Khớp<//>` : html`<${Pill} tone="err">${s.diff > 0 ? '+' : ''}${fmt.money(s.diff)}<//>`}</td><td class="wrap">${s.note || ''}</td></tr>`)}</tbody></table></div>`}</div>` }, { id: 'chuyen-khoan', label: 'Chuyển khoản', count: d.stores ? d.stores.filter((x) => x.statement?.differs).length || null : d.transfer.statement ? (d.transfer.statement.onlySystem.length + d.transfer.statement.onlyStatement.length || null) : null, tone: 'err', body: d.stores ? html`<div class="card"><h2>Chuyển khoản theo chi nhánh</h2><div class="grid2"><${Tile} k="Tổng theo hệ thống" v=${fmt.money(d.stores.reduce((a, x) => a + x.systemTotal, 0))}/><${Tile} k="Số giao dịch" v=${fmt.num(d.stores.reduce((a, x) => a + x.count, 0))}/></div>
+        <div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th class="r">Số giao dịch</th><th class="r">Tổng hệ thống</th><th class="r">Tổng sao kê</th><th>Tình trạng</th></tr></thead><tbody>${d.stores.map((x) => { const p = !x.statement ? html`<${Pill}>Chưa có sao kê<//>` : x.statement.differs ? html`<${Pill} tone="err">Lệch ${x.statement.differs} dòng<//>` : html`<${Pill} tone="ok">Khớp<//>`; return html`<tr class="click fold" key=${x.storeId} tabindex="0" onClick=${() => ctx.setStoreId(x.storeId)} onKeyDown=${(e) => e.key === 'Enter' && ctx.setStoreId(x.storeId)}><td><b>${x.name}</b><${Fold} name=${x.name} sum=${html`<b>${fmt.money(x.systemTotal)}</b>${p}`}/></td><td class="r">${fmt.num(x.count)}</td><td class="r">${fmt.money(x.systemTotal)}</td><td class="r">${x.statement ? fmt.money(x.statement.total) : '–'}</td><td>${p}</td></tr>`; })}</tbody></table></div>
+        <div class="hint">Đang xem tổng hợp. Bấm vào một chi nhánh để tải sao kê và đối chiếu.</div></div>` : html`<div class="card"><h2>Chuyển khoản</h2><div class="grid2"><${Tile} k="Tổng theo hệ thống" v=${fmt.money(d.transfer.systemTotal)}/><${Tile} k="Số giao dịch" v=${fmt.num(d.transfer.count)}/></div>
         <hr class="divider"/>
         <div class="b">Tải lên sao kê ngân hàng</div>
         <div class="small muted">Dán nội dung CSV hoặc chọn file. Mỗi dòng gồm hai cột: số tiền, nội dung chuyển khoản. Dấu phân cách có thể là phẩy hoặc chấm phẩy; dòng tiêu đề tự bỏ qua.</div>
@@ -359,17 +376,17 @@ function Statement({ s, sys }) {
 const UB = { new: ['Mới', 'warn'], reported: ['Đã báo Dsmart POS', 'info'], resolved: ['Đã xử lý', 'ok'] };
 export function Unknown({ ctx }) {
   const { storeId } = ctx;
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useKept(ctx, 'status', '');
   const st = useAsync(() => api.get(`/unknown-barcodes?${sq(storeId)}${status ? `&status=${status}` : ''}`), [storeId, status]);
   const [key, setKey] = useState('');
-  const change = async (barcode, v) => {
+  const change = async (barcode, v, sid) => {
     if (key) return; setKey(barcode);
-    try { await api.put(`/unknown-barcodes?${sq(storeId)}`, { barcode, status: v }); toast('Đã cập nhật', 'ok'); await st.reload(); } catch (e) { toast(e.message, 'err'); } finally { setKey(''); }
+    try { await api.put(`/unknown-barcodes?${sq(sid)}`, { barcode, status: v }); toast('Đã cập nhật', 'ok'); await st.reload(); } catch (e) { toast(e.message, 'err'); } finally { setKey(''); }
   };
   return html`<div class="stack-lg"><${PageHead} title="Mã quét không tìm thấy" sub="Mã vạch khách quét nhưng không có trong dữ liệu Dsmart POS. Báo bộ phận hàng hóa để bổ sung."/>
     <${StoreBar} ...${ctx}/>
     <div class="card tight"><div class="toolbar"><div class="field"><label for="u-st">Hiển thị</label><select id="u-st" class="input" value=${status} onChange=${(e) => setStatus(e.target.value)}><option value="">Chưa xử lý xong</option><option value="new">Mới</option><option value="reported">Đã báo Dsmart POS</option><option value="resolved">Đã xử lý</option></select></div></div></div>
-    <${Async} state=${st}>${(d) => d.items.length === 0 ? html`<${Empty} icon="barcode" title="Không có mã nào" text="Chưa có mã vạch lạ trong nhóm này."/>` : html`<div class="card"><div class="tblwrap"><table class="tbl"><thead><tr><th>Mã vạch</th><th class="r">Số lần quét</th><th>Lần cuối</th><th>Trạng thái</th></tr></thead>
-      <tbody>${d.items.map((i) => html`<tr key=${i.barcode}><td><b>${i.barcode}</b></td><td class="r">${i.count}</td><td>${fmt.when(i.lastSeen)}</td>
-        <td><select class="input sm" style="width:auto" value=${i.status} disabled=${!!key} onChange=${(e) => change(i.barcode, e.target.value)} aria-label=${`Trạng thái mã ${i.barcode}`}>${Object.entries(UB).map(([k, [l]]) => html`<option value=${k} key=${k}>${l}</option>`)}</select></td></tr>`)}</tbody></table></div></div>`}<//></div>`;
+    <${Async} state=${st}>${(d) => d.items.length === 0 ? html`<${Empty} icon="barcode" title="Không có mã nào" text="Chưa có mã vạch lạ trong nhóm này."/>` : html`<div class="card"><div class="tblwrap"><table class="tbl"><thead><tr><th>Mã vạch</th>${storeId === ALL && html`<th>Chi nhánh</th>`}<th class="r">Số lần quét</th><th>Lần cuối</th><th>Trạng thái</th></tr></thead>
+      <tbody>${d.items.map((i) => html`<tr key=${`${i.storeId}-${i.barcode}`}><td><b>${i.barcode}</b></td>${storeId === ALL && html`<td>${i.storeName}</td>`}<td class="r">${i.count}</td><td>${fmt.when(i.lastSeen)}</td>
+        <td><select class="input sm" style="width:auto" value=${i.status} disabled=${!!key} onChange=${(e) => change(i.barcode, e.target.value, i.storeId)} aria-label=${`Trạng thái mã ${i.barcode}`}>${Object.entries(UB).map(([k, [l]]) => html`<option value=${k} key=${k}>${l}</option>`)}</select></td></tr>`)}</tbody></table></div></div>`}<//></div>`;
 }

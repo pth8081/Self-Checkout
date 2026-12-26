@@ -25,6 +25,14 @@ Vì ở giai đoạn 1 **người** xác nhận thu tiền, các bước kiểm 
 | Cuối ngày | Xử lý **mã vạch không tìm thấy** | Mã không tìm thấy |
 | Hằng tuần | Xem báo cáo, điều chỉnh tỷ lệ kiểm tra | Báo cáo, Kiểm tra ngẫu nhiên |
 
+## Xem toàn chuỗi hay từng chi nhánh
+
+Quản trị chuỗi có ô **Chi nhánh đang xem** ở đầu các trang Hôm nay, Giao dịch, Đơn Dsmart POS, Nhân viên và ca, Kiểm tra ngẫu nhiên, Đối soát và Mã không tìm thấy. Lần đầu mở, ô này để sẵn **Toàn chuỗi**; sau đó trang nhớ lựa chọn gần nhất.
+
+- **Toàn chuỗi** để xem: số liệu được cộng cả chuỗi, danh sách có tên chi nhánh. Bấm vào một dòng chi nhánh trong bảng tổng hợp để xem riêng chi nhánh đó.
+- **Phân ca, đổi tỷ lệ kiểm tra và tải sao kê** phải chọn đúng một chi nhánh, để không sửa nhầm cả chuỗi.
+- Quản trị chi nhánh chỉ thấy chi nhánh của mình nên không có ô này.
+
 ## Đối soát cuối ngày
 
 ```flow

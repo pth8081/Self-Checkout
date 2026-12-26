@@ -1,6 +1,6 @@
 // Web quản trị BRG Scan & Checkout (chuỗi + chi nhánh).
-import { safeDecode, html, render, useState, useEffect, useMemo, useCallback, useRoute, go, toast, Toasts, Header, Drawer, Icon, Logo, Spinner, OfflineBar, Field, registerSW, ErrorBox, QR, copyText, fmt, AppVersion } from '/shared/lib.js';
-import { api, S, store, ROLE_VI, passkeyGet, Banner } from '/a/common.js';
+import { safeDecode, html, render, useState, useEffect, useMemo, useCallback, useRef, useRoute, go, toast, Toasts, Header, Drawer, Icon, Logo, Spinner, OfflineBar, Field, registerSW, ErrorBox, QR, copyText, fmt, AppVersion } from '/shared/lib.js';
+import { api, S, store, ROLE_VI, passkeyGet, Banner, ALL } from '/a/common.js';
 import { Overview, Stores, Integrations, Reports, Users, Audit } from '/a/pages-chain.js';
 import { Feedback } from '/a/pages-feedback.js';
 import { CartLimits } from '/a/pages-limits.js';
@@ -29,7 +29,7 @@ function navItems(me, storeName) {
   if (chain) return [
     { id: 'overview', label: 'Tổng quan', icon: 'chart' }, { id: 'stores', label: 'Chi nhánh', icon: 'store' }, { id: 'integrations', label: 'Tích hợp', icon: 'link' }, { id: 'cart-limits', label: 'Giỏ hàng: thời gian & giới hạn', icon: 'clock' },
     { id: 'reports', label: 'Báo cáo', icon: 'doc' }, { id: 'feedback', label: 'Đánh giá khách hàng', icon: 'smile' }, { id: 'users', label: 'Tài khoản & phân quyền', icon: 'users' }, { id: 'audit', label: 'Nhật ký', icon: 'list' },
-    { group: `Chi nhánh đang xem${storeName ? `: ${storeName}` : ''}` }, ...branch, ...guides
+    { group: `Đang xem${storeName ? `: ${storeName}` : ''}` }, ...branch, ...guides
   ];
   return [
     { group: storeName || 'Chi nhánh' }, ...branch,
@@ -173,7 +173,7 @@ function Shell({ session, setSession, reloadStores, logout }) {
   const [storeId, setStoreIdRaw] = useState(() => {
     if (!chain) return me.storeId;
     const saved = store.get(STORE_KEY);
-    return stores.find((s) => s.id === saved)?.id || stores.find((s) => s.id === 'Q7')?.id || stores.find((s) => s.enabled)?.id || stores[0]?.id || '';
+    return stores.find((s) => s.id === saved)?.id || ALL; // lần đầu mở: toàn chuỗi
   });
   const setStoreId = useCallback((id) => { setStoreIdRaw(id); store.set(STORE_KEY, id); }, []);
   const seg = route.path.split('/').filter(Boolean);
@@ -181,9 +181,12 @@ function Shell({ session, setSession, reloadStores, logout }) {
   const home = chain ? 'overview' : 'today';
   useEffect(() => { if (!page || (!chain && CHAIN_ONLY.includes(page)) || !PAGE_TITLES[page]) go(`/${home}`, true); }, [page, chain]);
   useEffect(() => { window.scrollTo?.(0, 0); }, [page, seg[1]]);
-  const storeName = stores.find((s) => s.id === storeId)?.name;
+  const storeName = storeId === ALL ? 'Toàn chuỗi' : stores.find((s) => s.id === storeId)?.name;
   const items = useMemo(() => navItems(me, storeName), [me.role, storeName]);
-  const ctx = { me, stores, storeId, setStoreId };
+  // Ngày, tuần và bộ lọc đang chọn: giữ khi đổi chi nhánh trong cùng một trang, bỏ khi sang trang khác.
+  const keep = useRef({ page: '', v: {} });
+  if (keep.current.page !== page) keep.current = { page, v: {} };
+  const ctx = { me, stores, storeId, setStoreId, keep };
   const onSelect = (id) => go(`/${id}`);
   let view = null;
   switch (page) {

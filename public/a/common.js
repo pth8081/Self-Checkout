@@ -26,7 +26,9 @@ export const POS_STATUS = { claimed: ['Đã nhận', 'info'], paid: ['Đã thanh
 export const posPill = (s) => { const [t, tone] = POS_STATUS[s] || [s || '–', '']; return html`<${Pill} tone=${tone}>${t}<//>`; };
 export const PAY_SOURCE = { manual: 'Tự thu trong BRG', pos: 'Qua Dsmart POS' };
 /** Cấu hình của một chi nhánh (từ danh sách chi nhánh đã gộp cấu hình ở app.js). */
-export const cfgOf = (stores, id) => stores?.find((s) => s.id === id)?.config || {};
+export const ALL = 'all'; // "Toàn chuỗi" trong ô chọn chi nhánh, chỉ quản trị chuỗi có
+export const cfgOf = (stores, id) => (id === ALL ? chainCfg(stores) : stores?.find((s) => s.id === id)?.config || {});
+const chainCfg = (stores) => { const on = (stores || []).filter((s) => s.enabled); return { paymentSource: on.some((s) => isPos(s.config)) ? 'pos' : 'manual', guardCheck: on.some((s) => !noGuard(s.config)) }; };
 export const isPos = (cfg) => cfg?.paymentSource === 'pos' || cfg?.checkoutMode === 'basket'; // giỏ QR cũng là Dsmart POS thu tiền
 export const noGuard = (cfg) => cfg?.guardCheck === false || cfg?.checkoutMode === 'basket'; // giỏ QR cho Dsmart POS cũng không có bước cổng ra
 /** Người thu: khoản thu do Dsmart POS ghi có dạng "Dsmart POS:tên" -> "Dsmart POS (tên)". */
@@ -207,7 +209,7 @@ export function StoreBar({ me, stores, storeId, setStoreId }) {
   const cur = stores.find((s) => s.id === storeId);
   if (me.role !== 'chain_admin') return html`<div class="row small muted"><${Icon} name="store"/><b style="color:var(--ink)">${cur?.name || storeId}</b></div>`;
   return html`<div class="toolbar"><div class="field"><label for="store-pick">Chi nhánh đang xem</label>
-    <select id="store-pick" class="input" value=${storeId} onChange=${(e) => setStoreId(e.target.value)}>${stores.map((s) => html`<option value=${s.id} key=${s.id}>${s.name}${s.enabled ? '' : ' (đang tắt)'}</option>`)}</select></div></div>`;
+    <select id="store-pick" class="input" value=${storeId} onChange=${(e) => setStoreId(e.target.value)}><option value=${ALL}>Toàn chuỗi</option>${stores.map((s) => html`<option value=${s.id} key=${s.id}>${s.name}${s.enabled ? '' : ' (đang tắt)'}</option>`)}</select></div></div>`;
 }
 
 /** Biểu đồ cột SVG. data: [{label, value, hl}]; hiển thị giá trị theo triệu đồng. */

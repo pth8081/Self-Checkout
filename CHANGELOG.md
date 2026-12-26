@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 6.9 (2026-12-26)
+
+- Thêm lựa chọn Toàn chuỗi cho 7 màn hình quản trị (Hôm nay, Giao dịch, Đơn Dsmart POS, Nhân viên & ca, Kiểm tra ngẫu nhiên, Đối soát, Mã không tìm thấy), mở sẵn Toàn chuỗi khi vào lần đầu
+
 ## 6.8 (2026-12-26)
 
 - Đưa lại khảo sát hài lòng và nhóm tuổi (đã gỡ sau bản 6.7), bỏ hẳn chấm 5 sao; sửa ô doanh thu sát mép ở trang Báo cáo trên điện thoại

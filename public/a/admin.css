@@ -282,3 +282,5 @@ ul.bullets { text-align: left; }
   .foldbtn .ic { transform: rotate(90deg); transition: transform .15s; }
   .foldbtn[aria-expanded="true"] .ic { transform: rotate(-90deg); }
 }
+.phone-only { display: none; }
+@media (max-width: 720px) { .phone-only { display: revert; } }

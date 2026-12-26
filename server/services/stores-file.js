@@ -48,6 +48,7 @@ export function planStores(db, parsed) {
     const out = { ...r, status: 'new', note: '' };
     const bad = (note) => { out.status = 'bad'; out.note = note; return out; };
     if (!/^[A-Z0-9]{1,6}$/.test(r.id)) return bad('Mã chi nhánh gồm 1–6 chữ hoa hoặc số');
+    if (r.id === 'ALL') return bad('Mã ALL dành riêng cho lựa chọn Toàn chuỗi, hãy dùng mã khác');
     if (seen.has(r.id)) { out.status = 'dup'; out.note = 'Mã chi nhánh lặp trong file'; return out; }
     seen.add(r.id);
     const old = cur.get(r.id);
