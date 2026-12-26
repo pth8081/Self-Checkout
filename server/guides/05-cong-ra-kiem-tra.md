@@ -135,7 +135,7 @@ Quản lý (đăng nhập app nhân viên hoặc web quản trị) mở mục **
 
 - Khi được chọn kiểm tra, màn hình khách hiện **"Bạn được chọn kiểm tra ngẫu nhiên"**, giải thích lời lẽ trung tính (chỉ mất khoảng một phút) và danh sách mặt hàng để khách đối chiếu cùng.
 - Khi bị giữ chờ quản lý: **"Nhân viên đang xử lý"**. Khi bị từ chối: **"Vui lòng gặp quản lý"**.
-- Khi hoàn tất: **"Cảm ơn bạn đã mua sắm"** và câu hỏi khảo sát hài lòng (bỏ qua được).
+- Khi hoàn tất: **"Cảm ơn bạn đã mua sắm"** và đánh giá nhanh một chạm (bỏ qua được).
 
 ## Chi nhánh không có bảo vệ
 

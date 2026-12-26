@@ -130,8 +130,7 @@ export function TxDetail({ ctx, id }) {
             <span>Tổng tiền</span><span>${fmt.money(t.total)}</span>${d.refunds?.length > 0 && html`<span>Đã hoàn trả</span><span>−${fmt.money(d.refunds.reduce((a, r) => a + r.amount, 0))}</span>`}${t.extraDue > 0 && html`<span>Còn phải thu thêm</span><span>${fmt.money(t.extraDue)}</span>`}
             <span>Nội dung chuyển khoản</span><span>${t.transferContent}</span>
             <span>Thu lúc</span><span>${t.paidAt ? fmt.dateTime(t.paidAt) : '–'}</span>${gd && html`<span>Ra cổng lúc</span><span>${t.exitedAt ? fmt.dateTime(t.exitedAt) : '–'}</span>`}
-            ${t.ageRestricted && html`<span>Hàng giới hạn độ tuổi</span><span>Có</span>`}${t.rating != null && html`<span>Khách đánh giá</span><span>${t.rating}/5</span>`}
-            ${st.data.feedback && html`<span>Khảo sát</span><span>${st.data.feedback.satisfied ? 'Hài lòng' : 'Chưa hài lòng'}${st.data.feedback.ageGroup ? `, nhóm tuổi ${st.data.feedback.ageGroup}` : ''}</span>${st.data.feedback.comment && html`<span>Nhận xét</span><span style="white-space:pre-line">${st.data.feedback.comment}</span>`}`}</div></div>
+            ${t.ageRestricted && html`<span>Hàng giới hạn độ tuổi</span><span>Có</span>`}${t.rating != null && html`<span>Khách đánh giá</span><span>${t.rating}/5</span>`}</div></div>
           ${t.posOrderRef && html`<div class="card" id="pos-block"><div class="cardhead"><h2>Thu qua Dsmart POS</h2>${posPill(t.posStatus)}${waitedLong(t.posStatus, po?.claimedAt) && html`<${Pill} tone="warn">Chờ lâu<//>`}</div>
             <div class="kv"><span>Mã đơn Dsmart POS</span><span>${t.posOrderRef}</span>
               <span>Số tiền BRG</span><span>${fmt.money(t.total)}</span>

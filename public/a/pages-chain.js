@@ -608,7 +608,7 @@ function RetentionCard() {
   return html`<div class="card">
     <div class="cardhead"><div class="ico-tile"><${Icon} name="shield"/></div><div class="grow"><h2>Giữ dữ liệu</h2>
       <div class="small muted">Hệ thống tự xóa thông tin cá nhân của khách và nhật ký cũ. Đơn, số tiền, các dòng hàng, bill và hoàn trả được giữ nguyên nên doanh thu và đối soát không đổi. Chạy mỗi 6 giờ.</div></div></div>
-    <${Field} label="Thông tin cá nhân của khách (tháng)" hint="Email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh, mã thiết bị gắn với đơn, nhận xét khảo sát. Tính từ lúc thanh toán. Khuyến nghị 12. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.piiMonths} onInput=${set('piiMonths')}/><//>
+    <${Field} label="Thông tin cá nhân của khách (tháng)" hint="Email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh, mã thiết bị gắn với đơn. Tính từ lúc thanh toán. Khuyến nghị 12. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.piiMonths} onInput=${set('piiMonths')}/><//>
     <${Field} label="Nhật ký kỹ thuật (ngày)" hint="Nhật ký quét, chi tiết giỏ đã kết thúc, lần quét ở cổng. Khuyến nghị 90. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.logDays} onInput=${set('logDays')}/><//>
     <${Field} label="Nhật ký thao tác (tháng)" hint="Ai làm gì, lúc nào. Khuyến nghị 24. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.auditMonths} onInput=${set('auditMonths')}/><//>
     ${err && html`<div class="errtext" role="alert">${err}</div>`}
