@@ -19,7 +19,7 @@ async function makeTx(method, items = 2, devSuffix = '') {
 }
 let ADMIN_TOKEN;
 (async () => {
-  const { totpNow } = await import('../server/services/totp.js');
+  const { totpNow } = await import('/home/user/Self-Checkout/server/services/totp.js');
   ADMIN_TOKEN = (await j('POST', '/api/a/login', { account: 'QT0001', password: 'Admin@123' })).token;
   const br = await chromium.launch();
   const ctx = await br.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', acceptDownloads: true });

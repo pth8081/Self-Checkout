@@ -167,7 +167,6 @@ export const MIGRATIONS = [
   ['transactions', 'cancel_reason', 'TEXT'], ['transactions', 'pii_purged_at', 'TEXT'],
   ['transactions', 'extra_qty', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'extra_value', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'less_qty', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'pos_draft_json', 'TEXT'],
-  ['transactions', 'fb_satisfied', 'INTEGER'], ['transactions', 'fb_age', 'TEXT'], ['transactions', 'fb_comment', 'TEXT'], ['transactions', 'fb_at', 'TEXT'], // khảo sát hài lòng, xem services/feedback.js
   ['transactions', 'bill_email', 'TEXT'], ['transactions', 'bill_email_status', 'TEXT'], ['transactions', 'bill_email_tries', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'bill_email_error', 'TEXT'], ['transactions', 'bill_email_at', 'TEXT'],
   ['transactions', 'pos_bill_json', 'TEXT'], ['transactions', 'pos_invoice_url', 'TEXT'], ['transactions', 'pos_transaction_url', 'TEXT'],

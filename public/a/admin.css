@@ -57,12 +57,6 @@
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .hit:hover .bar { fill: var(--orange); }
 
-/* Tỷ lệ hài lòng */
-.meter { height: 10px; min-width: 60px; flex: 1; background: var(--surface); border-radius: 4px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--orange); border-radius: 0 4px 4px 0; }
-.meterrow { display: flex; align-items: center; gap: 12px; min-width: 150px; } .meterrow b { min-width: 52px; }
-.agerows { display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
-.agerows > div { display: grid; grid-template-columns: 84px minmax(16px, 1fr) 50px 72px; gap: 8px; align-items: center; } .agerows b, .agerows .muted { text-align: right; } .agerows .meter { min-width: 0; }
-
 .tbl td.wrap, .tbl th.wrap { white-space: normal; min-width: 180px; }
 .tbl .sub { color: var(--muted); font-size: 12px; }
 .tbl td .btn.sm { min-height: 34px; padding: 0 12px; }
