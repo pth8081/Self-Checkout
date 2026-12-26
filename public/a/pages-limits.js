@@ -1,6 +1,6 @@
 // Cấu hình thời gian và giới hạn giỏ hàng: giá trị chung cho toàn chuỗi + ghi đè riêng từng chi nhánh.
 import { html, useState, useAsync, Switch } from '/shared/lib.js';
-import { api, PageHead, Async, Banner, useBusy } from '/a/common.js';
+import { api, PageHead, Tabs, Fold, Async, Banner, Pill, useBusy } from '/a/common.js';
 
 const ORDER = ['lockedMinutes', 'receiptMinutes', 'idleHours', 'maxShopHours', 'maxItems', 'maxQty'];
 const DESC = {
@@ -53,11 +53,11 @@ function StoresCard({ d, stores, chain, onSaved }) {
   const cell = (s, k) => { const ov = d.stores[s.id]?.[k]; const f = d.fields[k]; return ov !== undefined ? html`<span style="border:1.5px solid var(--primary,#F07F1A);color:#C2410C;background:#FFF3E8;border-radius:8px;padding:2px 8px;font-weight:700">${show(ov, f)}</span>` : html`<span class="muted">${show(d.global[k], f)}</span>`; };
   return html`<div class="card" id="limits-stores">
     <div class="cardhead"><div class="grow"><h2>Theo từng siêu thị</h2><div class="small muted">Giá trị viền cam là giá trị riêng của siêu thị, giá trị xám là đang dùng giá trị chung.</div></div></div>
-    ${chain && html`<${Banner} tone="info" icon="info" title="Cách chỉnh riêng cho một siêu thị">Bấm <b>Sửa</b> ở siêu thị cần đổi, tắt công tắc <b>Dùng giá trị chung</b> ở mục muốn đổi, nhập giá trị mới rồi bấm <b>Lưu cho siêu thị này</b>. Muốn quay về giá trị chung thì bấm <b>Xóa cấu hình riêng</b>.<//>`}
+    ${chain && html`<${Banner} tone="info" icon="info" title="Cách chỉnh riêng cho một siêu thị">Bấm <b>Sửa</b> ở siêu thị cần đổi (trên điện thoại: bấm vào thẻ siêu thị để thấy nút này), tắt công tắc <b>Dùng giá trị chung</b> ở mục muốn đổi, nhập giá trị mới rồi bấm <b>Lưu cho siêu thị này</b>. Muốn quay về giá trị chung thì bấm <b>Xóa cấu hình riêng</b>.<//>`}
     <div class="toolbar" style="margin-bottom:10px"><input class="input sm grow" style="max-width:340px;min-width:min(240px,100%);flex:1 1 240px" type="search" placeholder="Tìm siêu thị theo tên, mã" aria-label="Tìm siêu thị" value=${q} onInput=${(e) => setQ(e.target.value)}/>
       <label class="row small" style="gap:8px"><${Switch} checked=${onlyOv} label="Chỉ hiện siêu thị có cấu hình riêng" onChange=${setOnlyOv}/>Chỉ hiện siêu thị có cấu hình riêng</label></div>
     <div class="tblwrap"><table class="tbl compact"><thead><tr><th>Siêu thị</th>${ORDER.map((k) => html`<th key=${k}>${{ lockedMinutes: 'Chờ thanh toán', receiptMinutes: 'Sau thanh toán', idleHours: 'Không thao tác', maxShopHours: 'Tối đa mua sắm', maxItems: 'Mã hàng', maxQty: 'SL / mã' }[k]}</th>`)}<th></th></tr></thead>
-      <tbody>${list.map((s) => html`<tr key=${s.id}><td><b>${s.name}</b><div class="sub">${s.id}</div></td>${ORDER.map((k) => html`<td key=${k}>${cell(s, k)}</td>`)}<td><button class="btn sm line" onClick=${() => setEdit(s)}>${chain ? 'Sửa' : 'Xem'}</button></td></tr>`)}
+      <tbody>${list.map((s) => html`<tr class="fold" key=${s.id}><td><b>${s.name}</b><div class="sub">${s.id}</div><${Fold} name=${s.name} sum=${d.stores[s.id] ? html`<${Pill} tone="brand">${Object.keys(d.stores[s.id]).length} giá trị riêng<//>` : html`<span>Dùng giá trị chung</span>`}/></td>${ORDER.map((k) => html`<td key=${k}>${cell(s, k)}</td>`)}<td><button class="btn sm line" onClick=${() => setEdit(s)}>${chain ? 'Sửa' : 'Xem'}</button></td></tr>`)}
       ${!list.length && html`<tr><td colspan="8" class="muted">Không có siêu thị nào khớp.</td></tr>`}</tbody></table></div>
     ${edit && html`<div style="margin-top:12px"><${StoreEditor} key=${edit.id} d=${d} store=${edit} chain=${chain} onSaved=${onSaved} onClose=${() => setEdit(null)}/></div>`}
   </div>`;
@@ -69,5 +69,7 @@ export function CartLimits({ me, stores }) {
   const mine = chain ? stores : stores.filter((s) => s.id === me.storeId || s.id === me.store_id);
   return html`<div class="stack-lg"><${PageHead} title="Giỏ hàng: thời gian và giới hạn" sub="Thời gian chờ, hạn giữ và giới hạn số lượng quét trong một giỏ. Đặt chung cho toàn chuỗi, rồi chỉnh riêng cho từng siêu thị khi cần."/>
     ${!chain && html`<${Banner} tone="info" icon="lock" title="Chỉ xem">Chỉ quản trị chuỗi mới được thay đổi cấu hình này.<//>`}
-    <${Async} state=${st}>${(d) => html`${chain && html`<${GlobalCard} d=${d} chain=${chain} onSaved=${() => st.reload()}/>`}<${StoresCard} d=${d} stores=${mine} chain=${chain} onSaved=${() => st.reload()}/>`}<//></div>`;
+    <${Async} state=${st}>${(d) => html`<${Tabs} label="Thời gian và giới hạn giỏ hàng" tabs=${[
+      chain && { id: 'chung', label: 'Cấu hình chung', body: html`<${GlobalCard} d=${d} chain=${chain} onSaved=${() => st.reload()}/>` },
+      { id: 'sieu-thi', label: 'Từng siêu thị', count: mine.length, body: html`<${StoresCard} d=${d} stores=${mine} chain=${chain} onSaved=${() => st.reload()}/>` }]}/>`}<//></div>`;
 }

@@ -29,6 +29,16 @@
 .btn.sm.line { border-width: 1.5px; }
 .cardhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cardhead h2 { flex: 1; min-width: 160px; }
+.tabs { position: relative; display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted); font-weight: 700; font-size: 14.5px; white-space: nowrap; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--orange-ink); border-bottom-color: var(--orange); }
+.tabs button:focus-visible { outline-offset: -3px; }
+.tabcount { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; text-align: center; }
+.tabcount.warn { background: var(--warn-soft); color: var(--warn); }
+.tabcount.err { background: var(--err-soft); color: var(--err); }
+[role="tabpanel"][hidden] { display: none; }
 .two { align-items: start; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .two > * { min-width: 0; }
 @media (min-width: 900px) { .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .two.wide-l { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
@@ -249,3 +259,18 @@ ul.bullets { text-align: left; }
 .tbl.compact .sub { font-size: 11px; }
 .tbl.compact .qrlbl { display: none; }
 .tbl.compact .col-online { display: none; } /* cột chưa có tính năng, ẩn khi thu gọn */
+
+/* Thu gọn thẻ trên điện thoại (component Fold): cùng mốc 720px với phần "Bảng trên điện thoại" trong ui.css */
+.foldsum, .foldbtn { display: none; }
+@media (max-width: 720px) {
+  .tbl:not(.keep) tr.fold { position: relative; }
+  .tbl:not(.keep) tr.fold td:first-child { position: static; padding-right: 32px; }
+  .tbl:not(.keep) tr.fold:not([data-open]) td:not(:first-child) { display: none; }
+  .tbl:not(.keep) tr.fold:not([data-open]) td:first-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 2px; }
+  .foldsum { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .foldsum b { color: var(--ink); }
+  tr[data-open] .foldsum { display: none; }
+  .foldbtn { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: transparent; color: var(--muted); }
+  .foldbtn .ic { transform: rotate(90deg); transition: transform .15s; }
+  .foldbtn[aria-expanded="true"] .ic { transform: rotate(-90deg); }
+}

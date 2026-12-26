@@ -60,7 +60,7 @@ h --> i
 ### Đối soát chuyển khoản
 
 1. Lấy **sao kê ngân hàng** của tài khoản nhận tiền trong ngày (dạng bảng có cột **số tiền** và **nội dung**).
-2. Dán nội dung CSV hoặc chọn file CSV ở mục Đối soát. Hệ thống chấp nhận dấu phẩy hoặc chấm phẩy, số có dấu chấm ngăn cách hàng nghìn, và tự bỏ dòng tiêu đề.
+2. Dán nội dung CSV hoặc chọn file CSV ở mục Đối soát, tab **Chuyển khoản**. Hệ thống chấp nhận dấu phẩy hoặc chấm phẩy, số có dấu chấm ngăn cách hàng nghìn, và tự bỏ dòng tiêu đề.
 3. Hệ thống khớp từng khoản chuyển khoản **đã xác nhận trong ngày** với dòng sao kê theo **mã giao dịch trong nội dung** và **số tiền**.
 4. Xử lý kết quả:
    - **Chỉ có ở hệ thống:** thu ngân đã xác nhận nhưng sao kê không có khoản đó. **Nghi vấn nghiêm trọng**, cần xác minh ngay (có thể xác nhận nhầm hoặc khai gian).

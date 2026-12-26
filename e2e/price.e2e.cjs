@@ -16,7 +16,7 @@ const partner=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');
  const stores=(await api('GET','/api/a/stores',null,AH)).body.stores;const q7=stores.find(s=>s.id==='Q7');
  const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:1280,height:1000}});const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
  await p.goto(BASE+'/a/');await p.waitForSelector('form');await p.fill('[aria-label="Tài khoản hoặc email"]','QT0001');await p.fill('[aria-label="Mật khẩu"]','Admin@123');await p.click('button[type=submit]');await sleep(1500);
- await p.evaluate(()=>{location.hash='#/integrations'});await sleep(1500);
+ await p.evaluate(()=>{location.hash='#/integrations?tab=ma-diem'});await sleep(1500);
  // 1. file mã điểm
  fs.writeFileSync('/tmp/brg-points.csv',`maDiem;maChiNhanh;tenDiem\n001;Q7;Điểm Quận 7\n002;;${stores.find(s=>s.id!=='Q7').name};\n003;XYZ;Điểm khác\n`);
  await p.setInputFiles('input[type=file]','/tmp/brg-points.csv');await sleep(1500);
@@ -27,7 +27,7 @@ const partner=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');
  ok('chi nhánh Q7 nhận mã điểm 001 từ file',st2.find(s=>s.id==='Q7').posCode==='001');
  // 2. cấu hình API giá qua giao diện
  const put=await api('PUT','/api/a/integrations/price-api',{url:purl,key:'khoa-e2e',enabled:true,timeoutSec:2,cacheMin:5},AH);ok('lưu cấu hình API giá',put.status===200);
- await p.reload();await sleep(1500);
+ await p.evaluate(()=>{location.hash='#/integrations?tab=gia'});await p.reload();await sleep(1500);
  ok('thẻ API giá hiện Đang dùng',await p.isVisible('text=Đang dùng'));
  // 3. khách quét: giá khuyến mại + chưa có giá
  await api('PUT','/api/a/stores/Q7',{enabled:true},AH);
