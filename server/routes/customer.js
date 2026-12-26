@@ -9,6 +9,7 @@ import { prefetchPrices, ensurePrice } from '../services/price-api.js';
 import { billOf, billPdf } from '../services/bill.js';
 import { sendBillEmailBg } from '../services/bill-email.js';
 import { parseBillToken } from '../services/qr.js';
+import { saveFeedback } from '../services/feedback.js';
 import { audit } from '../services/audit.js';
 import { normalizeBarcode } from '../services/barcode.js';
 import { promoLabel } from '../services/pricing.js';
@@ -190,14 +191,7 @@ export default async function customerRoutes(app) {
     return { transaction: txView(ctx, tx) };
   });
 
-  app.post('/transactions/:id/rating', async (req) => {
-    const tx = ownTx(req);
-    const stars = Math.floor(Number(req.body?.stars));
-    if (!(stars >= 1 && stars <= 5)) throw bad('BAD_RATING', 'Điểm đánh giá từ 1 đến 5');
-    if (tx.status !== 'paid') throw conflict('NOT_PAID', 'Đơn hàng chưa thanh toán');
-    db.prepare('UPDATE transactions SET rating = ? WHERE id = ?').run(stars, tx.id);
-    return { ok: true };
-  });
+  app.post('/transactions/:id/feedback', async (req) => saveFeedback(ctx, ownTx(req), req.body));
 
   // ---- Lịch sử ----
   app.get('/history', async (req) => {

@@ -65,6 +65,15 @@ const smtp=net.createServer(sock=>{let data=false,buf='';sock.write('220 sink ES
  ok('POS báo thanh toán thành công',paid.status===200);
  await p.waitForSelector('text=Đã hoàn thành thanh toán',{timeout:15000}).catch(()=>{});
  ok('khách thấy "Đã hoàn thành thanh toán"',await p.isVisible('text=Đã hoàn thành thanh toán'));
+ // 5b. khảo sát hài lòng: hiện một lần, có tên siêu thị, chưa hài lòng thì có ô nhận xét
+ ok('khảo sát hiện sau khi thanh toán, có tên siêu thị',await p.isVisible('#survey')&&/hài lòng với cách phục vụ của .*Quận 7/.test(await p.innerText('#survey h2')));
+ ok('chưa chọn thì nút Gửi đánh giá khóa, chưa có ô nhận xét',await p.isDisabled('#survey >> text=Gửi đánh giá')&&!(await p.isVisible('#survey-comment')));
+ await p.click('#survey .face.ok');ok('hài lòng: không có ô nhận xét',!(await p.isVisible('#survey-comment')));
+ await p.click('#survey .face.no');await p.fill('#survey-comment','Quầy đông, chờ lâu');await p.click('#survey >> text="40–54"');
+ await sleep(3500);ok('màn hình tự cập nhật không làm mất nhận xét đang gõ',(await p.inputValue('#survey-comment'))==='Quầy đông, chờ lâu');
+ await p.click('#survey >> text=Gửi đánh giá');await p.waitForSelector('#survey-thanks',{timeout:5000});await p.click('#survey-thanks >> text=Đóng');
+ await p.reload();await sleep(1500);ok('đã trả lời thì không hỏi lại',await p.isVisible('text=Đã hoàn thành thanh toán')&&!(await p.isVisible('#survey')));
+ const fb=(await api('GET','/api/a/feedback?storeId=Q7',null,AH)).body;ok('quản trị thấy nhận xét',fb.totals.count===1&&fb.comments[0].comment==='Quầy đông, chờ lâu'&&fb.comments[0].ageGroup==='40–54');
  const lk=await p.getAttribute('a:has-text("Xem hóa đơn điện tử")','href');
  ok('nút Xem hóa đơn điện tử mở đúng link Dsmart POS gửi',lk==='https://hoadon.dsmart.vn/tra-cuu/E2E123');
  const lt=await p.getAttribute('a:has-text("Xem chi tiết giao dịch")','href');

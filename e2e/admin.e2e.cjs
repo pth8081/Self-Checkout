@@ -19,7 +19,7 @@ async function makeTx(method, items = 2, devSuffix = '') {
 }
 let ADMIN_TOKEN;
 (async () => {
-  const { totpNow } = await import('/home/user/Self-Checkout/server/services/totp.js');
+  const { totpNow } = await import('../server/services/totp.js');
   ADMIN_TOKEN = (await j('POST', '/api/a/login', { account: 'QT0001', password: 'Admin@123' })).token;
   const br = await chromium.launch();
   const ctx = await br.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', acceptDownloads: true });
@@ -121,7 +121,7 @@ let ADMIN_TOKEN;
   ok('mã TOTP sai báo lỗi', (await p.locator('[role=alert]').textContent()).includes('chưa đúng'));
   // mỗi mã chỉ dùng một lần: mã vừa dùng để xác nhận không dùng lại được, nên lấy mã của bước kế tiếp
   await p.fill('[aria-label="Mã xác thực 6 số"]', totpNow(secret, Date.now() + 30000)); await p.click('button[type=submit]');
-  await p.waitForSelector('main'); ok('đăng nhập bằng TOTP', true);
+  await p.waitForSelector('main'); await p.waitForTimeout(700); ok('đăng nhập bằng TOTP', true);
   ADMIN_TOKEN = await p.evaluate(() => localStorage.getItem('brg_a_token'));
 
   // --- Báo cáo ---
@@ -144,6 +144,19 @@ let ADMIN_TOKEN;
   await j('POST', `/api/s/carts/${tx2.id}/collect`, { method: 'qr_transfer', confirm: { amount: true, content: true, received: true } }, sh);
 
   // --- Hôm nay + giao dịch ---
+  const pick = async (id) => { await p.selectOption('#store-pick', id); await p.waitForTimeout(700); };
+  await go('/today'); await p.waitForTimeout(800); await pick('all');
+  await tab('chi-nhanh'); ok('Toàn chuỗi: bảng từng chi nhánh', (await p.textContent('#panel-chi-nhanh')).includes('Quận 7')); await shot('today-all-d');
+  for (const h of ['/transactions', '/pos-orders', '/plans', '/random-check', '/reconcile', '/unknown-barcodes']) {
+    await go(h); await p.waitForTimeout(600);
+    ok('Toàn chuỗi giữ nguyên khi sang ' + h, (await p.inputValue('#store-pick')) === 'all' && !(await p.locator('main .banner.err, main .alert.err').count()));
+  }
+  await go('/reconcile'); await p.fill('input[type=date]', '2026-01-15'); await p.waitForTimeout(500); await tab('chuyen-khoan');
+  await p.locator('#panel-chuyen-khoan tbody tr', { hasText: 'Quận 7' }).first().click(); await p.waitForTimeout(700);
+  ok('Đối soát: bấm chi nhánh vẫn giữ ngày đang xem', (await p.inputValue('#store-pick')) === 'Q7' && (await p.inputValue('input[type=date]')) === '2026-01-15'); await pick('all');
+  await go('/plans'); await p.waitForTimeout(500); ok('Toàn chuỗi: không phân ca trực tiếp', (await p.locator('button.cell').count()) === 0);
+  await p.click('[aria-label="Tuần sau"]'); await p.waitForTimeout(600); const wk = await p.locator('main h2').first().textContent();
+  await p.locator('tbody tr', { hasText: 'Quận 7' }).first().click(); await p.waitForTimeout(700); ok('bấm chi nhánh thì xem riêng chi nhánh đó', (await p.inputValue('#store-pick')) === 'Q7'); ok('Ca: bấm chi nhánh vẫn giữ tuần đang xem', (await p.locator('main h2').first().textContent()) === wk);
   await go('/today'); await p.waitForTimeout(800); await shot('today-d');
   ok('Hôm nay có giao dịch', (await p.textContent('main')).includes(tx.code));
   await go('/transactions'); await p.fill('#t-q', tx.code); await p.waitForTimeout(900);

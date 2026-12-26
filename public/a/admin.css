@@ -45,6 +45,8 @@
 .cols4 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 @media (min-width: 640px) { .cols4 { grid-template-columns: repeat(4, 1fr); } }
 .tilebox .v.sm { font-size: 18px; }
+@media (min-width: 721px) { .tiles { grid-template-columns: repeat(auto-fit, minmax(182px, 1fr)); } } /* đủ chỗ cho số tiền hàng trăm triệu */
+@media (max-width: 720px) { .tilebox { padding: 12px; } .tilebox .v { font-size: 19px; } .tilebox .v.sm { font-size: 17px; } }
 .tilebox.warn { background: var(--warn-soft); border-color: transparent; } .tilebox.warn .v { color: var(--warn); }
 .tilebox.err { background: var(--err-soft); border-color: transparent; } .tilebox.err .v { color: var(--err); }
 
@@ -56,6 +58,12 @@
 .chart .bar.hl { fill: var(--orange); }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .hit:hover .bar { fill: var(--orange); }
+
+/* Tỷ lệ hài lòng */
+.meter { height: 10px; min-width: 60px; flex: 1; background: var(--surface); border-radius: 4px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--orange); border-radius: 0 4px 4px 0; }
+.meterrow { display: flex; align-items: center; gap: 12px; min-width: 150px; } .meterrow b { min-width: 52px; }
+.agerows { display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
+.agerows > div { display: grid; grid-template-columns: 84px minmax(16px, 1fr) 50px 72px; gap: 8px; align-items: center; } .agerows b, .agerows .muted { text-align: right; } .agerows .meter { min-width: 0; }
 
 .tbl td.wrap, .tbl th.wrap { white-space: normal; min-width: 180px; }
 .tbl .sub { color: var(--muted); font-size: 12px; }
@@ -274,3 +282,5 @@ ul.bullets { text-align: left; }
   .foldbtn .ic { transform: rotate(90deg); transition: transform .15s; }
   .foldbtn[aria-expanded="true"] .ic { transform: rotate(-90deg); }
 }
+.phone-only { display: none; }
+@media (max-width: 720px) { .phone-only { display: revert; } }

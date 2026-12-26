@@ -608,7 +608,7 @@ function RetentionCard() {
   return html`<div class="card">
     <div class="cardhead"><div class="ico-tile"><${Icon} name="shield"/></div><div class="grow"><h2>Giữ dữ liệu</h2>
       <div class="small muted">Hệ thống tự xóa thông tin cá nhân của khách và nhật ký cũ. Đơn, số tiền, các dòng hàng, bill và hoàn trả được giữ nguyên nên doanh thu và đối soát không đổi. Chạy mỗi 6 giờ.</div></div></div>
-    <${Field} label="Thông tin cá nhân của khách (tháng)" hint="Email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh, mã thiết bị gắn với đơn. Tính từ lúc thanh toán. Khuyến nghị 12. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.piiMonths} onInput=${set('piiMonths')}/><//>
+    <${Field} label="Thông tin cá nhân của khách (tháng)" hint="Email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh, mã thiết bị gắn với đơn, nhận xét khảo sát. Tính từ lúc thanh toán. Khuyến nghị 12. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.piiMonths} onInput=${set('piiMonths')}/><//>
     <${Field} label="Nhật ký kỹ thuật (ngày)" hint="Nhật ký quét, chi tiết giỏ đã kết thúc, lần quét ở cổng. Khuyến nghị 90. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.logDays} onInput=${set('logDays')}/><//>
     <${Field} label="Nhật ký thao tác (tháng)" hint="Ai làm gì, lúc nào. Khuyến nghị 24. Nhập 0 để giữ mãi"><input class="input" inputmode="numeric" value=${f.auditMonths} onInput=${set('auditMonths')}/><//>
     ${err && html`<div class="errtext" role="alert">${err}</div>`}
@@ -948,7 +948,7 @@ export function Audit({ me, stores }) {
   return html`<div class="stack-lg"><${PageHead} title="Nhật ký" sub="Các thao tác gần đây, mới nhất ở trên cùng">
       <button class="btn sm line" onClick=${st.reload} disabled=${st.loading}><${Icon} name="refresh" size=${18}/>Làm mới</button><//>
     <div class="card tight"><div class="toolbar">
-      ${chain && html`<div class="field"><label for="a-store">Chi nhánh</label><select id="a-store" class="input" value=${sid} onChange=${(e) => setSid(e.target.value)}><option value="">Tất cả</option>${stores.map((s) => html`<option value=${s.id} key=${s.id}>${s.name}</option>`)}</select></div>`}
+      ${chain && html`<div class="field"><label for="a-store">Chi nhánh</label><select id="a-store" class="input" value=${sid} onChange=${(e) => setSid(e.target.value)}><option value="">Toàn chuỗi</option>${stores.map((s) => html`<option value=${s.id} key=${s.id}>${s.name}</option>`)}</select></div>`}
       <div class="field"><label for="a-kind">Người thực hiện</label><select id="a-kind" class="input" value=${kind} onChange=${(e) => setKind(e.target.value)}><option value="">Tất cả</option>${Object.entries(ACTOR_VI).map(([k, v]) => html`<option value=${k} key=${k}>${v}</option>`)}</select></div>
       <div class="field grow"><label for="a-q">Tìm</label><input id="a-q" class="input" placeholder="Hành động, mã nhân viên, mã giao dịch" value=${q} onInput=${(e) => setQ(e.target.value)}/></div></div></div>
     <${Async} state=${st}>${() => rows.length === 0 ? html`<${Empty} icon="doc" title="Không có sự kiện phù hợp" text="Thử đổi bộ lọc."/>` : html`
