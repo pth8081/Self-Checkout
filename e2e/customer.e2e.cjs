@@ -49,6 +49,7 @@ async function api(method,url,body,headers={}){const r=await fetch(BASE+url,{met
  const gate=(await api('POST','/api/s/login',{code:'NV0157',pin:'2222'})).body.token;const GH={authorization:'Bearer '+gate};
  let g=await api('POST','/api/s/gate/scan',{raw:tok},GH);console.log('gate outcome',g.body.outcome);
  await p.waitForSelector('text=Cảm ơn bạn đã mua sắm',{timeout:8000});console.log('customer sees done');
+ await p.click('#survey >> text=Bỏ qua');await sleep(300);if(await p.isVisible('#survey'))throw new Error('bỏ qua khảo sát không đóng');
  // 8. lịch sử + liên kết email
  await p.click('text=Đóng');await sleep(500);await p.evaluate(()=>{location.hash='#/history'});await sleep(800);await shot('19-history');
  await p.click('text=Xem trên máy khác');await p.fill('input[type=email]','khach@example.com');await p.click('.sheet .btn.primary');await p.waitForSelector('text=Môi trường thử',{timeout:5000});await shot('20-link');

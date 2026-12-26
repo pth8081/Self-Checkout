@@ -84,7 +84,9 @@ const P = {
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>'
+  filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14.2c1 1.5 2.4 2.3 4 2.3s3-.8 4-2.3M9 9.5v.01M15 9.5v.01"/>',
+  frown: '<circle cx="12" cy="12" r="9"/><path d="M8 16.3c1-1.5 2.4-2.3 4-2.3s3 .8 4 2.3M9 9.5v.01M15 9.5v.01"/>'
 };
 export function Icon({ name, size, class: cls = '' }) {
   const s = size ? { width: size, height: size } : null;

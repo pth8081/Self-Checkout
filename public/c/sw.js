@@ -1,5 +1,5 @@
 // Tạo tự động bởi scripts/build-sw.js, không sửa tay.
-const VERSION = '8130735775bb';
+const VERSION = 'bc1ce4c21a92';
 const CACHE = 'brg-c-' + VERSION;
 const SHELL = [
  "/c/",
@@ -11,6 +11,7 @@ const SHELL = [
  "/c/screens-scan.js",
  "/c/screens-start.js",
  "/c/store.js",
+ "/c/survey.js",
  "/shared/basket.js",
  "/shared/fonts.css",
  "/shared/fonts/inter-latin-ext.woff2",

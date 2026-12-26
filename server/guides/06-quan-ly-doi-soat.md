@@ -120,3 +120,11 @@ Mỗi lần khách quét một mã **không có trong dữ liệu Dsmart POS** c
 Báo cáo theo ngày: số giao dịch, doanh thu, tiền mặt, chuyển khoản, lượt kiểm tra, chênh lệch. Xuất được **CSV** để mở bằng Excel. Quản trị chuỗi xem toàn chuỗi hoặc lọc từng chi nhánh; quản lý chi nhánh chỉ thấy chi nhánh mình.
 
 > **Lưu ý:** Báo cáo lấy từ dữ liệu của BRG Scan & Checkout. Doanh thu bán ở quầy thường nằm trong Dsmart POS và chưa được gộp.
+
+## Đánh giá khách hàng
+
+Ngay sau khi thanh toán thành công (chi nhánh có bảo vệ cổng ra: sau khi khách ra cổng), app hỏi khách có hài lòng với cách phục vụ của siêu thị không. Khách chọn **Hài lòng** hoặc **Chưa hài lòng** (có ô ghi nhận xét), có thể chọn thêm nhóm tuổi. Mỗi đơn hỏi một lần, khách bấm **Bỏ qua** được.
+
+Trang **Đánh giá khách hàng** cho xem tỷ lệ hài lòng theo chi nhánh và nhóm tuổi, danh sách nhận xét kèm nút **Xem đơn**, và xuất file mở bằng Excel. Quản trị chi nhánh chỉ thấy chi nhánh của mình.
+
+> **Lưu ý:** Ngày trong bộ lọc là ngày thanh toán. Nhận xét có thể chứa thông tin cá nhân nên bị xóa theo thời hạn giữ thông tin cá nhân của khách; số lượt hài lòng và chưa hài lòng vẫn giữ.

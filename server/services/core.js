@@ -246,7 +246,7 @@ function bankInfo(cfg) {
 
 export function txView(ctx, tx, { staff = false } = {}) {
   const { db } = ctx;
-  const { cfg } = getStoreConfig(db, tx.store_id);
+  const { store, cfg } = getStoreConfig(db, tx.store_id);
   const now = nowIso();
   const paid = tx.status === 'paid';
   const expired = tx.receipt_expires_at && tx.receipt_expires_at < now;
@@ -257,7 +257,7 @@ export function txView(ctx, tx, { staff = false } = {}) {
     transferContent: tx.transfer_content, exitStatus: tx.exit_status, extraDue: tx.extra_due,
     createdAt: tx.created_at, paidAt: tx.paid_at, exitedAt: tx.exited_at, cancelReason: tx.cancel_reason || null,
     checkRequired: !!tx.check_required && !tx.check_done, checkDone: !!tx.check_done,
-    ageRestricted: !!tx.age_restricted, rating: tx.rating,
+    ageRestricted: !!tx.age_restricted, hasFeedback: !!tx.fb_at, storeName: store.name,
     paymentSource: cfg.payment_source, guardCheck: !tx.guard_skipped,
     posStatus: tx.pos_status, posOrderRef: tx.pos_order_ref, posAmount: tx.pos_amount, posInvoiceNo: tx.pos_invoice_no,
     posClaimedAt: tx.pos_claimed_at, posCashier: tx.pos_cashier, posTerminal: tx.pos_terminal,

@@ -1,6 +1,6 @@
 // Giữ dữ liệu có thời hạn: xóa thông tin cá nhân của khách và dữ liệu kỹ thuật cũ, GIỮ số liệu bán hàng.
 //
-// - Thông tin cá nhân (email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh của thiết bị, mã thiết bị gắn với đơn)
+// - Thông tin cá nhân (email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh của thiết bị, mã thiết bị gắn với đơn, nhận xét khảo sát)
 //   bị xóa sau `piiMonths` tháng kể từ lúc thanh toán (hoặc tạo đơn nếu chưa thanh toán). Đơn, số tiền, các dòng hàng, bill
 //   và hoàn trả vẫn giữ nguyên nên doanh thu và đối soát không đổi.
 // - Dữ liệu kỹ thuật (nhật ký quét, hàng chờ đồng bộ, chi tiết giỏ, lần quét ở cổng) xóa sau `logDays` ngày.
@@ -44,8 +44,8 @@ export function runRetention(ctx, now = Date.now()) {
     if (cfg.piiMonths > 0) {
       const cut = monthsAgo(now, cfg.piiMonths);
       const ids = db.prepare(`SELECT id FROM transactions WHERE status IN ${FINAL} AND pii_purged_at IS NULL AND COALESCE(paid_at, created_at) < ?
-        AND (buyer_json IS NOT NULL OR bill_email IS NOT NULL OR bill_email_error IS NOT NULL OR device_id != '-')`).all(cut).map((r) => r.id);
-      const upTx = db.prepare(`UPDATE transactions SET buyer_json = NULL, bill_email = NULL, bill_email_error = NULL, device_id = '-', pii_purged_at = ? WHERE id = ?`);
+        AND (buyer_json IS NOT NULL OR bill_email IS NOT NULL OR bill_email_error IS NOT NULL OR fb_comment IS NOT NULL OR device_id != '-')`).all(cut).map((r) => r.id);
+      const upTx = db.prepare(`UPDATE transactions SET buyer_json = NULL, bill_email = NULL, bill_email_error = NULL, fb_comment = NULL, device_id = '-', pii_purged_at = ? WHERE id = ?`);
       const upInv = db.prepare(`UPDATE invoices SET email = NULL, tax_code = NULL, company_name = NULL, address = NULL WHERE transaction_id = ? AND (email IS NOT NULL OR tax_code IS NOT NULL OR company_name IS NOT NULL OR address IS NOT NULL)`);
       const at = nowIso();
       for (const id of ids) { upTx.run(at, id); done.invoices += upInv.run(id).changes; }
