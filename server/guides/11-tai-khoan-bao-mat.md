@@ -61,7 +61,7 @@ Trang **Tích hợp > Dữ liệu khách > Giữ dữ liệu** (quản trị chu
 
 - **Thông tin cá nhân của khách** (email nhận bill, thông tin xuất hóa đơn công ty, email đã xác minh, mã thiết bị gắn với đơn, nhận xét khảo sát): mặc định xóa sau **12 tháng** kể từ lúc thanh toán. Đơn, số tiền, dòng hàng, bill và hoàn trả được giữ nguyên nên doanh thu và đối soát không đổi.
 - **Nhật ký kỹ thuật** (nhật ký quét, chi tiết giỏ đã kết thúc, lần quét ở cổng): mặc định **90 ngày**.
-- **Nhật ký thao tác** (ai làm gì): mặc định **24 tháng**.
+- **Nhật ký thao tác** (ai làm gì): mặc định **24 tháng**, không đặt được thấp hơn.
 - Đổi thời hạn phải **nhập lại mật khẩu** của bạn. Bật, tắt chi nhánh và đổi Mã điểm cũng vậy.
 - Nhập `0` để giữ mãi mục đó. Sau thời hạn, khách không còn xem lại được bill cũ trong lịch sử trên điện thoại. Bản sao lưu vẫn chứa dữ liệu trước khi xóa, nên cần giới hạn số bản sao lưu giữ lại.
 

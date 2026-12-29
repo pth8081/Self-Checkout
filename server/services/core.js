@@ -121,6 +121,7 @@ export function cleanBuyer(b) {
  * - Giỏ QR đã bấm Thanh toán mà quá `lockedMinutes` phút chưa được thanh toán: HUỶ ĐƠN (mã QR hết hạn, lý do "expired"),
  *   nhưng GIỮ giỏ hàng, trả về trạng thái đang quét để khách tạo mã mới; giỏ đó rồi lại theo hạn `activeHours`.
  *   Mốc tính là lần cuối có động thái: lúc bấm Thanh toán, lúc thu ngân quét giỏ lần đầu, lúc Dsmart POS nhận giỏ hoặc cập nhật đơn.
+ *   Thu ngân quét lại gần cuối hạn thì không hết hạn trong lúc còn khóa sửa giỏ (SCAN_HOLD_MINUTES).
  * Nếu Dsmart POS vẫn báo thanh toán sau khi đơn hết hạn thì hệ thống vẫn nhận (tiền đã thu thật).
  * Giỏ kiểu cũ (có bước cổng ra) giữ cách xử lý cũ: theo `activeHours`.
  */
@@ -128,9 +129,10 @@ export function sweepStaleCarts(ctx, { activeHours = 3, lockedMinutes = 30 } = {
   const { db } = ctx;
   let n = 0;
   const base = { lockedMinutes, idleHours: activeHours }; // tham số cũ làm mặc định; cấu hình trong CSDL (chung/riêng chi nhánh) được ưu tiên
-  const locked = db.prepare(`SELECT t.id txId, t.store_id, t.session_id, t.pos_claimed_at, t.pos_fetched_at, s.last_activity FROM transactions t JOIN scan_sessions s ON s.id = t.session_id
+  const locked = db.prepare(`SELECT t.id txId, t.store_id, t.session_id, t.method, t.status, t.pos_claimed_at, t.pos_fetched_at, t.pos_seen_at, s.last_activity FROM transactions t JOIN scan_sessions s ON s.id = t.session_id
     WHERE t.method = 'basket' AND t.status = 'awaiting_counter' AND s.status = 'locked'`).all();
   for (const r of locked) {
+    if (scanHoldSeconds(r) > 0) continue; // thu ngân vừa quét lại mã: chờ hết thời gian khóa sửa giỏ rồi mới cho hết hạn
     const last = [r.last_activity, r.pos_claimed_at, r.pos_fetched_at].filter(Boolean).sort().pop();
     const lm = limitsFor(db, r.store_id, base).lockedMinutes;
     if (last >= new Date(Date.now() - lm * 60_000).toISOString()) continue;
@@ -149,11 +151,26 @@ export function sweepStaleCarts(ctx, { activeHours = 3, lockedMinutes = 30 } = {
   return n;
 }
 
+/**
+ * Thu ngân vừa quét mã giỏ QR: khách không sửa giỏ được trong SCAN_HOLD_MINUTES phút tính từ lần quét gần nhất, để đơn ở quầy không khác giỏ trên điện thoại.
+ * Hết thời gian tự mở. Trả về số giây còn khóa (0 là không khóa).
+ */
+export const SCAN_HOLD_MINUTES = 5;
+export function scanHoldSeconds(tx) {
+  if (!tx || tx.method !== 'basket' || tx.status !== 'awaiting_counter' || !tx.pos_seen_at) return 0;
+  return Math.max(0, Math.ceil((Date.parse(tx.pos_seen_at) + SCAN_HOLD_MINUTES * 60_000 - Date.now()) / 1000));
+}
+function assertNotScanned(tx) {
+  const sec = scanHoldSeconds(tx);
+  if (sec > 0) throw conflict('SCANNED', `Thu ngân vừa quét mã và đang tính tiền nên chưa sửa được giỏ. Nếu chưa thanh toán, hãy thử lại sau khoảng ${Math.ceil(sec / 60)} phút`, { retryAfter: sec });
+}
+
 /** Bỏ phiên cũ để bắt đầu giỏ mới (khách chọn "Bắt đầu giỏ mới"). */
 export function abandonSession(ctx, session) {
   const { db } = ctx;
   if (session.status === 'locked') {
     if (db.prepare(`SELECT 1 FROM transactions WHERE session_id=? AND status='awaiting_counter' AND pos_status='claimed'`).get(session.id)) throw conflict('CLAIMED', 'Thu ngân đang xử lý đơn trên máy tính tiền');
+    assertNotScanned(db.prepare(`SELECT * FROM transactions WHERE session_id=? AND status='awaiting_counter'`).get(session.id));
     db.prepare(`UPDATE transactions SET status='cancelled' WHERE session_id=? AND status='awaiting_counter'`).run(session.id);
   } else if (session.status !== 'active') throw conflict('SESSION_CLOSED', 'Phiên này đã kết thúc');
   db.prepare(`UPDATE scan_sessions SET status='abandoned', ended_at=? WHERE id=?`).run(nowIso(), session.id);
@@ -283,6 +300,7 @@ export function txView(ctx, tx, { staff = false } = {}) {
     invoice: inv ? { type: inv.type, status: inv.status, number: inv.number, email: inv.email } : null
   };
   if (tx.method === 'basket') {
+    v.editHoldSeconds = scanHoldSeconds(tx);
     const st = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id);
     v.basketQr = encodeBasketShort({ point: st?.pos_code || '', ref: tx.cart_code, at: Date.parse(tx.created_at) }); // dạng ngắn: Dsmart POS lấy danh sách hàng qua API
   }
@@ -504,6 +522,7 @@ export function unlockSession(ctx, session) {
   if (!tx) throw conflict('ALREADY_PAID', 'Giao dịch đã được thanh toán, không thể sửa giỏ');
   if (tx.exit_status === 'held') throw conflict('HELD', 'Giao dịch đang được quản lý xử lý');
   if (tx.pos_status === 'claimed') throw conflict('CLAIMED', 'Thu ngân đang xử lý đơn trên máy tính tiền, chưa sửa được giỏ');
+  assertNotScanned(tx);
   db.transaction(() => {
     db.prepare(`UPDATE transactions SET status='cancelled' WHERE id=?`).run(tx.id);
     db.prepare(`UPDATE scan_sessions SET status='active', last_activity=? WHERE id=?`).run(nowIso(), session.id);

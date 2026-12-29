@@ -409,6 +409,7 @@ export function basketStatus(ctx, scope, code, query = {}) {
   if (tx.status === 'awaiting_counter' && !tx.pos_fetched_at && db.prepare("UPDATE transactions SET pos_fetched_at = ? WHERE id = ? AND pos_fetched_at IS NULL AND status = 'awaiting_counter'").run(at, tx.id).changes) {
     audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.fetched', entity: 'transaction', entityId: tx.id });
   }
+  if (tx.status === 'awaiting_counter') db.prepare("UPDATE transactions SET pos_seen_at = ? WHERE id = ? AND status = 'awaiting_counter'").run(at, tx.id); // khóa sửa giỏ trên điện thoại trong ít phút
   const items = JSON.parse(tx.items_json).map((i, n) => ({ idx: n + 1, sku: i.noPrice ? null : i.sku, barcode: i.barcode, name: i.noPrice ? null : i.name, qty: i.qty, unitPrice: i.noPrice ? null : i.kgPrice ?? i.price, priced: !i.noPrice }));
   return { code: tx.cart_code, pointCode, transactionId: tx.id, status: tx.status, reason: (tx.cancel_reason !== 'prior_paid' && tx.cancel_reason) || undefined, // prior_paid chỉ dùng nội bộ, hợp đồng với Dsmart POS không có giá trị này
     posOrderRef: tx.pos_order_ref,

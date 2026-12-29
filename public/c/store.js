@@ -202,7 +202,7 @@ export function basketItems(st) {
 /** Máy chủ đã có giỏ khóa (mở lại trên trình duyệt khác, mất dữ liệu trang): lấy lại QR từ máy chủ. */
 function adoptBasket(session) {
   const tx = session?.transaction;
-  if (tx?.status === 'awaiting_counter' && !state.basket && state.queue.length) return; // khách đã quay lại mua tiếp lúc mất mạng, còn lần quét chưa gửi: gửi xong mới tính, không hiện lại mã cũ
+  if (tx?.status === 'awaiting_counter' && state.queue.length && (!state.basket || (!state.basket.synced && state.basket.ref !== tx.code))) return; // khách đã quay lại mua tiếp lúc mất mạng (hoặc đã bấm Thanh toán lại), còn lần quét chưa gửi: gửi xong mới tính, không hiện lại mã cũ
   if (tx?.method === 'basket' && tx.basketQr && (tx.status === 'awaiting_counter' || tx.status === 'paid')) {
     const b = state.basket;
     if (!b || b.ref !== tx.code) setState({ basket: { ref: tx.code, qrShort: tx.basketQr, total: tx.total, count: tx.itemCount, pending: 0, synced: true, at: Date.parse(tx.createdAt) } });
@@ -288,7 +288,7 @@ export async function editBasket() {
     try { await unlock(); }
     catch (e) {
       // Thu ngân đã nhận đơn, đã thanh toán hoặc quản lý đang xử lý: không rời màn hình QR được, giữ nguyên mã.
-      if (['CLAIMED', 'ALREADY_PAID', 'HELD'].includes(e.code)) throw new Error(e.code === 'CLAIMED' ? 'Thu ngân đang xử lý đơn này trên máy tính tiền nên chưa tiếp tục mua sắm được. Hãy báo thu ngân hủy đơn rồi thử lại' : e.message);
+      if (['CLAIMED', 'SCANNED', 'ALREADY_PAID', 'HELD'].includes(e.code)) throw new Error(e.code === 'CLAIMED' ? 'Thu ngân đang xử lý đơn này trên máy tính tiền nên chưa tiếp tục mua sắm được. Hãy báo thu ngân hủy đơn rồi thử lại' : e.message);
       /* lỗi mạng: sẽ mở khóa khi có mạng */
     }
   }
@@ -333,7 +333,9 @@ async function flushAll(immediate) {
     if (!state.queue.length || !m.size || state.queue.length >= left) return all;
   }
 }
+let held = ''; // lý do lần gửi gần nhất bị hoãn vì thu ngân vừa quét mã cũ
 async function flushSome(immediate) {
+  held = '';
   const sid = state.session?.id;
   const r = await flushOnce(immediate);
   if (r !== 'LOCKED') return r;
@@ -344,6 +346,11 @@ async function flushSome(immediate) {
     await api.post(`/sessions/${sid}/unlock`); return await flushOnce(immediate);
   } catch (e) {
     if (e.status === 0) { setState({ online: false }); return null; } // rớt mạng: giữ nguyên hàng đợi
+    if (e.code === 'SCANNED') { // thu ngân vừa quét mã cũ: giữ các lần quét trên máy, hết thời gian khóa thì gửi tiếp
+      held = e.message;
+      if (state.basket) setState({ basket: { ...state.basket, error: e.message } }); else toast(e.message);
+      return null;
+    }
     const seen = await refreshSession();
     if (state.session && state.session.id !== sid) return await flushOnce(immediate); // giỏ cũ đã trả tiền: gửi các lần quét vào giỏ mới
     if (!seen) return null; // chưa biết chắc trạng thái giỏ: giữ hàng đợi, lần sau thử lại
@@ -392,7 +399,7 @@ export async function scan(barcode) {
   enqueue(op);
   const map = await flush(new Set([op.id]));
   const r = map?.get(op.id);
-  return r || { pending: true, ok: false };
+  return r || { pending: true, ok: false, held: !!held };
 }
 
 export async function setQty(itemId, qty) {

@@ -61,6 +61,7 @@ export function Basket({ s, store }) {
   // Mã QR chỉ có mã điểm và mã giỏ, hiện khi máy chủ đã nhận giỏ. Chưa gửi được giỏ (mất mạng) thì chờ, có mạng lại mã tự hiện.
   const qrText = b.synced && b.qrShort ? b.qrShort : '';
   const offline = s.online === false || !navigator.onLine;
+  const hold = !offline && b.synced && tx?.status === 'awaiting_counter' ? tx.editHoldSeconds || 0 : 0; // thu ngân vừa quét mã: tạm khóa sửa giỏ, hết thời gian tự mở
   const act = (name, fn) => async () => { setBusy(name); try { await fn(); } catch (e) { toast(e.message, 'err'); } finally { setBusy(''); } };
   return html`<div style="display:flex;flex-direction:column;flex:1">
     <${Header} title="Thanh toán"/>
@@ -68,7 +69,7 @@ export function Basket({ s, store }) {
       <div class="center stack" style="align-items:center">
         ${voided ? html`<div class="ico-tile lg"><${Icon} name="alert"/></div><${Pill} tone="warn">Đơn đã hủy<//><h1>Đơn này đã được hủy</h1><p class="muted">Cửa hàng đã hủy đơn (ví dụ hoàn tiền hoặc trả hàng). Nếu cần hỗ trợ, hãy hỏi thu ngân.</p>`
           : paid ? html`<div class="ico-tile green lg"><${Icon} name="check"/></div><${Pill} tone="ok"><${Icon} name="check" size=${14}/>Đã hoàn thành thanh toán<//><h1>Cảm ơn bạn đã mua sắm</h1>`
-          : html`<${Pill} tone="warn"><span class="dot"></span>Chờ thu ngân quét mã<//><h1>Đưa mã này cho thu ngân quét vào máy tính tiền</h1>`}
+          : html`<${Pill} tone="warn"><span class="dot"></span>${hold ? 'Thu ngân đang tính tiền' : 'Chờ thu ngân quét mã'}<//><h1>${hold ? 'Thu ngân đã quét mã, hãy thanh toán tại quầy' : 'Đưa mã này cho thu ngân quét vào máy tính tiền'}</h1>`}
       </div>
       ${!paid && !voided && html`<${PaidNotice} n=${s.notice}/>`}
       ${paid && carry > 0 && html`<${Banner} tone="warn" icon="bag" title=${`Còn ${carry} mặt hàng chưa thanh toán`}>Đơn này đã được thu theo mã trước đó. Các mặt hàng bạn quét thêm sau đó nằm trong giỏ mới, bấm nút bên dưới để thanh toán tiếp.<//>`}
@@ -97,12 +98,12 @@ export function Basket({ s, store }) {
     <div class="bar-bottom"><div class="in">
       <button class="btn primary" disabled=${!!busy || (!paid && !voided)} onClick=${act('done', async () => { const more = await finishBasket(); go(more ? '/cart' : '/', true); })}>${busy === 'done' ? html`<${Spinner} sm/>` : paid && carry > 0 ? 'Thanh toán phần còn lại' : paid || voided ? 'Xong' : html`<${Spinner} sm/>Chờ thu ngân xác nhận thanh toán`}</button>
       ${!paid && !voided && html`<div class="xs muted center">Nút Xong sẽ sáng khi Dsmart POS báo thanh toán thành công. Màn hình tự cập nhật.</div>`}
-      ${!paid && !voided && html`<button class="btn line" disabled=${!!busy} onClick=${() => setAskMore(true)}><${Icon} name="bag"/>Tiếp tục mua sắm</button>`}
+      ${!paid && !voided && html`<button class="btn line" disabled=${!!busy || hold > 0} onClick=${() => setAskMore(true)}><${Icon} name=${hold ? 'lock' : 'bag'}/>Tiếp tục mua sắm</button>${hold > 0 && html`<div class="xs muted center" id="hold-note">Thu ngân đang tính tiền nên chưa sửa được giỏ. Nếu chưa thanh toán, nút này mở lại sau khoảng ${Math.ceil(hold / 60)} phút.</div>`}`}
     </div></div>
     ${paid && html`<${Survey} key=${tx.id} tx=${tx} storeName=${tx.storeName || store.name}/>`}
     ${askMore && html`<${Confirm} title="Tiếp tục mua sắm?" ok="Tiếp tục mua sắm" cancel="Ở lại màn hình thanh toán" busy=${busy === 'edit'}
       onOk=${act('edit', async () => { try { await editBasket(); setAskMore(false); go('/scan', true); } catch (e) { setAskMore(false); throw e; } })} onCancel=${() => setAskMore(false)}>
-      <p class="muted small">Giỏ hàng của bạn được giữ nguyên, bạn quét thêm rồi bấm Thanh toán lại để lấy mã QR mới. Mã QR hiện tại sẽ không còn dùng được. Nếu thu ngân đã quét mã này, hãy báo thu ngân hủy đơn trên máy tính tiền.</p><//>`}
+      <p class="muted small">Giỏ hàng của bạn được giữ nguyên, bạn quét thêm rồi bấm Thanh toán lại để lấy mã QR mới. Mã QR hiện tại sẽ không còn dùng được. Nếu thu ngân đã quét mã này, hãy báo thu ngân bỏ đơn cũ trên máy tính tiền.</p><//>`}
     </div>`;
 }
 

@@ -175,7 +175,7 @@ export const MIGRATIONS = [
   ['transactions', 'extra_qty', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'extra_value', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'less_qty', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'pos_draft_json', 'TEXT'],
   ['transactions', 'fb_satisfied', 'INTEGER'], ['transactions', 'fb_age', 'TEXT'], ['transactions', 'fb_comment', 'TEXT'], ['transactions', 'fb_at', 'TEXT'], // khảo sát hài lòng, xem services/feedback.js
-  ['transactions', 'pos_point', 'TEXT'], ['transactions', 'pos_fetched_at', 'TEXT'], ['transactions', 'pos_acks', 'TEXT'], // mã điểm lúc tạo giỏ; lúc thu ngân quét giỏ lần đầu; loại việc quản lý đã đánh dấu xử lý, ví dụ 'low,double' (services/pos-issues.js)
+  ['transactions', 'pos_point', 'TEXT'], ['transactions', 'pos_fetched_at', 'TEXT'], ['transactions', 'pos_seen_at', 'TEXT'], ['transactions', 'pos_acks', 'TEXT'], // mã điểm lúc tạo giỏ; lúc thu ngân quét giỏ lần đầu; lần quét gần nhất (khóa sửa giỏ, xem SCAN_HOLD_MINUTES); loại việc quản lý đã đánh dấu xử lý, ví dụ 'low,double' (services/pos-issues.js)
   ['scan_sessions', 'root_id', 'TEXT'], // phiên gốc, khi phiên này chứa phần hàng chưa trả tách ra từ một phiên đã thanh toán (settleLateSession)
   ['transactions', 'bill_email', 'TEXT'], ['transactions', 'bill_email_status', 'TEXT'], ['transactions', 'bill_email_tries', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'bill_email_error', 'TEXT'], ['transactions', 'bill_email_at', 'TEXT'],

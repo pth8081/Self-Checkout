@@ -357,7 +357,7 @@ curl -X POST "https://scan.hcrc.vn/api/pos/v1/baskets/Q7-LM3K2AB/paid" \
 | # | Tình huống | Dsmart POS làm | Kết quả |
 |---|-----------|---------|---------|
 | 1 | Khách lấy ít hơn hoặc nhiều hơn số đã quét (ví dụ quét 10 lấy 8; hoặc quét 8 lấy 10, mục 6.1c; chưa thu tiền) | Sửa đơn trên Dsmart POS, thu tiền theo hàng thực mua, báo **thanh toán** với các dòng thực mua. **Không cần hủy** | Báo thành công. Bill và doanh thu theo Dsmart POS |
-| 2 | Khách đổi ý cả đơn (chưa thu tiền) | Hủy đơn trên Dsmart POS, không báo BRG | Khách bấm "Tiếp tục mua sắm" để sửa giỏ ngay, hoặc chờ mã hết hạn (30 phút), rồi thanh toán lại bằng mã giỏ mới |
+| 2 | Khách đổi ý cả đơn (chưa thu tiền) | Hủy đơn trên Dsmart POS, không báo BRG | Khách bấm "Tiếp tục mua sắm" để sửa giỏ (sau 5 phút kể từ lần thu ngân quét gần nhất), hoặc chờ mã hết hạn (30 phút), rồi thanh toán lại bằng mã giỏ mới |
 | 3 | Khách trả **một phần** hàng sau khi đã thanh toán | Hoàn tiền phần trả lại trên Dsmart POS, không báo BRG | Bill và doanh thu trên BRG giữ số lúc thanh toán (tham khảo), số đúng lấy từ Dsmart POS |
 | 4 | Hủy hoặc hoàn **toàn bộ** sau khi đã thanh toán | Hoàn toàn bộ trên Dsmart POS, không báo BRG | Như tình huống 3: BRG giữ số lúc thanh toán, số đúng lấy từ Dsmart POS |
 
@@ -514,7 +514,7 @@ Gọi lệnh `cancelled` như 6.2 (hoặc `refund` đủ số tiền đã thu). 
 ### 6.5 Các trường hợp khác
 
 - **Khách bấm "Tiếp tục mua sắm" trên điện thoại** (đã bấm Thanh toán nhưng muốn lấy thêm hàng): điện thoại hỏi xác nhận, rồi hủy mã QR hiện tại và trả khách về màn quét, giỏ hàng giữ nguyên. Khách quét thêm rồi bấm Thanh toán lại để có **mã giỏ mới**.
-  - Nếu Dsmart POS **mới chỉ quét mã** (chưa gửi lệnh nào về BRG): khách vẫn tiếp tục được. Mã QR cũ thành `cancelled`. Nếu thu ngân vẫn thu tiền theo mã cũ và báo `paid`, BRG **vẫn nhận** (tiền đã thu là thật), không ảnh hưởng giỏ mới của khách.
+  - Nếu Dsmart POS **mới chỉ quét mã** (chưa báo thanh toán): giỏ tạm khóa **5 phút** kể từ lần lấy giỏ gần nhất (từ bản 7.3), điện thoại báo thu ngân đang tính tiền. Hết 5 phút khách tiếp tục được, khi đó mã QR cũ thành `cancelled`. Nếu thu ngân vẫn thu tiền theo mã cũ và báo `paid`, BRG **vẫn nhận** (tiền đã thu là thật), không ảnh hưởng giỏ mới của khách.
   - Nếu Dsmart POS **đã gửi lệnh cập nhật đơn** (mục 6.1b, Dsmart POS không dùng): BRG chặn, điện thoại báo "Thu ngân đang xử lý đơn này, chưa tiếp tục mua sắm được. Hãy báo thu ngân hủy đơn rồi thử lại". Muốn cho khách tiếp tục, Dsmart POS gọi lệnh `cancelled` (mục 6.2) rồi khách bấm lại.
 - **Dsmart POS hủy hoặc hoàn trả đơn mà máy chủ không có giỏ này** (ví dụ mã giỏ đọc sai): lệnh hủy trả `200` kèm `"status": "unknown"` (không có gì để hủy, Dsmart POS không cần thử lại). Lệnh hoàn trả thì trả `404 BASKET_NOT_FOUND`, Dsmart POS thử lại sau.
 - **Đổi hàng:** xử lý trên Dsmart POS như trả phần đổi (không báo BRG), rồi khách quét giỏ mới cho hàng mới.
@@ -530,11 +530,10 @@ Khách có thể quét rồi bỏ đi, hoặc bấm Thanh toán nhưng không ra
 | Khách đang quét, **chưa bấm Thanh toán** | **3 giờ** không có thao tác (`CART_TTL_HOURS`) | Giỏ được đóng ("bỏ quên"). Chưa có đơn nên không ảnh hưởng doanh thu và Dsmart POS |
 | Khách **đã bấm Thanh toán** (đã có mã QR) nhưng chưa thanh toán | **30 phút** (`LOCKED_TTL_MINUTES`) | **Đơn bị hủy**, mã QR hết hạn (trạng thái `cancelled`, lý do `expired`). **Giỏ hàng vẫn được giữ**, điện thoại khách báo "Mã QR đã hết hạn, bấm Thanh toán để tạo mã mới" |
 
-- Mốc 30 phút tính từ lần cuối có động thái: lúc khách bấm Thanh toán, lúc Dsmart POS nhận giỏ, hoặc lúc Dsmart POS gửi lệnh cập nhật đơn (mục 6.1b). Thu ngân đang xử lý thì giỏ chưa bị coi là bỏ quên.
+- Mốc 30 phút tính từ lần cuối có động thái: lúc khách bấm Thanh toán, lúc thu ngân quét giỏ lần đầu, lúc Dsmart POS nhận giỏ, hoặc lúc Dsmart POS gửi lệnh cập nhật đơn (mục 6.1b). Thu ngân đang xử lý thì giỏ chưa bị coi là bỏ quên: quét lại mã gần cuối hạn thì mã còn hiệu lực ít nhất 5 phút kể từ lần quét đó.
 - Giỏ vừa hết hạn 30 phút được trả về trạng thái "đang quét", rồi theo hạn 3 giờ. Nếu khách không quay lại, giỏ đóng sau đó.
 - **Dsmart POS không cần làm gì** khi giỏ hết hạn. Lệnh lấy giỏ `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` trả `status: "cancelled"` kèm `reason: "expired"`, và khi đó **không tạo đơn**.
 - **Nếu Dsmart POS vẫn báo `paid` cho mã đã hết hạn** (ví dụ khách trả tiền ở phút thứ 40): BRG **vẫn nhận** và ghi doanh thu, vì tiền đã thu thật. Trường hợp này được ghi riêng trong nhật ký để đối soát. Hàng đã trả tiền được bỏ khỏi giỏ của khách để không bị thu lần hai; phần khách quét thêm được giữ lại ở giỏ mới.
-- **Mốc 30 phút** tính từ lúc khách bấm Thanh toán, hoặc từ lúc thu ngân quét giỏ lần đầu nếu muộn hơn.
 - Trong mã QR có **giờ tạo** (mục 2). Dsmart POS có thể cảnh báo thu ngân khi mã quá 30 phút, nhưng không bắt buộc, vì lệnh lấy giỏ đã báo `status`.
 - Hai hạn đổi được bằng biến môi trường, xem hướng dẫn triển khai.
 
@@ -614,11 +613,11 @@ Dsmart POS gửi link cho BRG theo một trong hai cách: kèm trong lệnh `pai
 
 ## Phạm vi tích hợp với Dsmart POS: chỉ 2 lệnh (từ phiên bản 6.1)
 
-Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.2) coi chúng là phụ lục.
+Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.3) coi chúng là phụ lục.
 
 - **Lệnh báo thanh toán gọi ngầm** sau khi thu tiền: thu ngân không chờ kết quả. Lỗi thì Dsmart POS gửi lại ở nền (cùng nội dung); BRG vẫn nhận báo muộn hoặc gửi tay.
 - **`sku` là SKU_ID** trong cơ sở dữ liệu Dsmart POS (cùng mã `maHang` của API giá). `barcode` để đối chiếu; mặt hàng "chưa có giá" có `sku` là `null` thì Dsmart POS phải gửi lại `barcode` trong `lines`.
-- **Lệnh lấy giỏ không khóa giỏ:** BRG chỉ ghi lại lúc thu ngân quét giỏ lần đầu. Khách chưa trả tiền vẫn bấm "Tiếp tục mua sắm" được, hoặc chờ mã hết hạn. Quá 10 phút chưa có `paid` thì giỏ hiện ở tab "Cần xử lý" của trang Đơn Dsmart POS.
+- **Lệnh lấy giỏ tạm khóa sửa giỏ 5 phút** (từ bản 7.3): tính từ lần lấy giỏ gần nhất, để đơn ở quầy không khác giỏ trên điện thoại. Kết quả trả về cho Dsmart POS không đổi, lấy lại giỏ và báo `paid` lúc nào cũng được. Hết 5 phút mà chưa thanh toán thì khách bấm "Tiếp tục mua sắm" được. Quá 10 phút chưa có `paid` thì giỏ hiện ở tab "Cần xử lý" của trang Đơn Dsmart POS.
 - **Tiền là số nguyên đồng**, không nhận số lẻ (400 `BAD_AMOUNT`/`BAD_PAYMENTS`/`BAD_LINES`). Dsmart POS làm tròn theo hóa đơn thật; phần chênh hiện thành dòng "Điều chỉnh theo hóa đơn" trên bill.
 - **Link hóa đơn** (`invoiceUrl`, từ module m-invoice của Dsmart POS) chỉ gửi kèm lệnh `paid`; chưa có thì để trống, thanh toán vẫn thành công và khách không thấy nút "Xem hóa đơn điện tử".
 - **Trả hàng sau thanh toán:** không có lệnh `refund` thì BRG không biết; bill và doanh thu trên BRG giữ số lúc thanh toán (tham khảo), số đúng lấy từ Dsmart POS.

@@ -191,3 +191,28 @@ test('bấm "+" sau khi quét lúc mất mạng, mã cũ được thu: giỏ m�
   await S.flush(); await S.refreshSession(); await S.flush();
   assert.deepEqual(items(), [['SUA01', 2]]);
 });
+
+test('thu ngân vừa quét mã: không sửa được giỏ; quét thêm lúc mất mạng thì giữ trên máy rồi gửi đủ khi hết khóa', async () => {
+  const seen = (ref) => call(app, 'GET', `/api/pos/v1/baskets/${ref}?pointCode=SP-Q7`, { token: key });
+  const free = () => app.ctx.db.prepare('UPDATE transactions SET pos_seen_at = ? WHERE pos_seen_at IS NOT NULL').run(new Date(Date.now() - 6 * 60_000).toISOString());
+  const start = async () => { free(); net.up = true; await S.openSession({ fresh: true }); S.setBasket(null); await S.scan(bc('SUA01')); S.makeBasket(); await S.syncBasket(); return S.getState().basket; };
+  for (const payFirst of [false, true]) for (const till of ['mở khóa', 'thu mã cũ']) {
+    const b = await start();
+    assert.equal((await seen(b.ref)).status, 200);
+    await assert.rejects(S.editBasket(), /Thu ngân vừa quét mã/); assert.equal(S.getState().basket.ref, b.ref);
+    await assert.rejects(S.openSession({ fresh: true }), { code: 'SCANNED' });
+    net.up = false; await S.editBasket(); await S.scan(bc('MI01')); if (payFirst) { S.makeBasket(); await S.syncBasket(); } net.up = true;
+    for (let i = 0; i < 3; i++) { await S.flush(); await S.syncBasket(); await S.refreshSession(); }
+    assert.equal(S.getState().queue.length, 1, 'lần quét còn trên máy');
+    if (!payFirst) { const r = await S.scan(bc('MI01')); assert.equal(r.pending, true); assert.equal(r.held, true); }
+    if (payFirst) { assert.equal(S.getState().basket.synced, false); assert.match(S.getState().basket.error, /Thu ngân vừa quét mã/); }
+    if (till === 'mở khóa') free(); else await paid(b.ref, b.total, `H${b.ref}`);
+    if (payFirst) { await S.syncBasket(); assert.equal(S.getState().basket.synced, true); assert.equal(S.getState().basket.error, null); } else await S.flush();
+    assert.equal(S.getState().queue.length, 0);
+    assert.deepEqual(items().sort(), till === 'mở khóa' ? [['MI01', payFirst ? 1 : 2], ['SUA01', 1]] : [['MI01', payFirst ? 1 : 2]]);
+  }
+  // Rời màn mã QR lúc mất mạng mà chưa quét thêm gì, bấm Thanh toán lại: quay về đúng mã thu ngân đang giữ
+  const b = await start(); await seen(b.ref);
+  net.up = false; await S.editBasket(); S.makeBasket(); await S.syncBasket(); net.up = true; await S.syncBasket();
+  assert.equal(S.getState().basket.ref, b.ref); assert.equal(S.getState().basket.synced, true); free();
+});

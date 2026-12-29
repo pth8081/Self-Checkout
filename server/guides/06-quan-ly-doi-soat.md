@@ -133,7 +133,7 @@ Mỗi lần khách quét một mã **không có trong dữ liệu Dsmart POS** c
 
 Báo cáo theo ngày: số giao dịch, doanh thu, tiền mặt, chuyển khoản, lượt kiểm tra, chênh lệch. Xuất được **CSV** để mở bằng Excel. Quản trị chuỗi xem toàn chuỗi hoặc lọc từng chi nhánh; quản lý chi nhánh chỉ thấy chi nhánh mình.
 
-> **Lưu ý:** Báo cáo lấy từ dữ liệu của BRG Scan & Checkout. Doanh thu bán ở quầy thường nằm trong Dsmart POS và chưa được gộp.
+> **Lưu ý:** Doanh thu trên BRG là **số tham khảo**: tính theo số tiền Dsmart POS báo lúc thanh toán, chưa trừ hàng khách trả lại sau đó. Số chính thức lấy từ Dsmart POS. Báo cáo lấy từ dữ liệu của BRG Scan & Checkout. Doanh thu bán ở quầy thường nằm trong Dsmart POS và chưa được gộp.
 
 ## Đánh giá khách hàng
 

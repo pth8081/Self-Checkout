@@ -51,6 +51,9 @@ const smtp=net.createServer(sock=>{let data=false,buf='';sock.write('220 sink ES
  ok('xóa localStorage: QR khôi phục từ máy chủ',await p.isVisible('.qrbox'));
  ok('QR khôi phục giống bản đầu',(await qrText(p))===qr);
  // 4. sửa giỏ rồi thanh toán lại: mã giỏ mới
+ const more=p.locator('button:has-text("Tiếp tục mua sắm")');ok('thu ngân đã quét mã: nút Tiếp tục mua sắm tạm khóa và có ghi chú',await more.isDisabled()&&await p.isVisible('#hold-note'));
+ {const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.env.DB_FILE);d.exec('PRAGMA busy_timeout=3000');d.prepare('UPDATE transactions SET pos_seen_at=? WHERE pos_seen_at IS NOT NULL').run(new Date(Date.now()-301000).toISOString());d.close();}await sleep(4000);
+ ok('quá 5 phút: nút tự mở lại',await more.isEnabled()&&!(await p.isVisible('#hold-note')));
  await p.click('button:has-text("Tiếp tục mua sắm")');await sleep(400);ok('có hộp xác nhận trước khi rời mã QR',await p.isVisible('text=Mã QR hiện tại sẽ không còn dùng được'));await p.click('.sheet button.primary, [role=dialog] button.primary');await p.waitForURL(/#\/scan/);ok('về màn quét, giỏ còn nguyên',true);await p.evaluate(()=>{location.hash='#/cart'});await sleep(600);
  await p.click('.bar-bottom .btn.primary');await p.waitForURL(/#\/basket/);await sleep(800);
  ok('mã giỏ mới sau khi sửa',(await p.innerText('.code'))!==qr.split('|')[2]);

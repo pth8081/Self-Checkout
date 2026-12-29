@@ -153,7 +153,7 @@ Hệ thống BRG --> Khách: Tự xác nhận
 - Hủy khi khách **đã ra:** BRG ghi nhận, loại khỏi doanh thu và để lại dấu vết; việc xử lý hàng đã ra do cửa hàng.
 
 **Khi Dsmart POS gặp sự cố:**
-- **Giỏ QR:** khách chưa trả tiền thì bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới. Khách đã trả tiền thì không thu lại; Dsmart POS báo lại sau, BRG vẫn ghi nhận.
+- **Giỏ QR:** khách chưa trả tiền thì chờ khoảng **5 phút** kể từ lần quét gần nhất (trong lúc đó giỏ tạm khóa), bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới. Khách đã trả tiền thì không thu lại; Dsmart POS báo lại sau, BRG vẫn ghi nhận.
 - **Luồng nhận giỏ qua API:** Dsmart POS nhận giỏ nhưng **không báo kết quả** (Dsmart POS sập giữa chừng): quản lý mở **Đơn Dsmart POS** và bấm **Nhả giỏ** (bắt buộc ghi lý do) để khách sửa giỏ hoặc khóa lại. Nếu Dsmart POS sau đó vẫn báo đã thanh toán cho đơn đó, BRG từ chối và cần đối soát tay với Dsmart POS.
 - Dsmart POS **ngừng hẳn** trong thời gian dài: quản trị chuỗi chuyển chi nhánh về **Tự thu trong BRG** (cần không còn giỏ chờ thu) để thu ngân dùng quy trình thủ công ở trên, rồi chuyển lại khi Dsmart POS sẵn sàng.
 

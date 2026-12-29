@@ -131,7 +131,7 @@ test('thu ngân đã quét giỏ mà chưa báo thanh toán: ghi giờ quét, t�
   t.db.prepare('UPDATE transactions SET pos_fetched_at = ?').run(ago(15));
   assert.equal(sweepStaleCarts(t.app.ctx), 0);
   assert.equal((await t.issues()).unpaid[0].reason, 'waiting');
-  t.db.prepare('UPDATE transactions SET pos_fetched_at = ?').run(ago(31));
+  t.db.prepare('UPDATE transactions SET pos_fetched_at = ?, pos_seen_at = ?').run(ago(31), ago(31)); // lần quét đầu cũng là lần gần nhất
   assert.equal(sweepStaleCarts(t.app.ctx), 1);
   assert.equal((await t.issues()).unpaid[0].reason, 'expired');
   // khách tạo mã mới và trả tiền: hết việc
