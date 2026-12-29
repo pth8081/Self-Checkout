@@ -191,8 +191,11 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
   if (!tx) throw notFound('ORDER_NOT_FOUND', 'Chưa nhận đơn Dsmart POS này. Hãy gọi "nhận giỏ hàng" trước');
   inScope(scope, tx);
   const { links, warnings } = cleanLinks(body);
-  const result = (dup) => ({ ok: true, duplicate: dup, ...(warnings.length ? { warnings } : {}), transactionId: tx.id, status: 'paid', guardCheck: !tx.guard_skipped,
-    exitStatus: db.prepare('SELECT exit_status FROM transactions WHERE id = ?').get(tx.id).exit_status, amountMatches: money(tx.pos_amount) === tx.total });
+  const result = (dup) => {
+    const now = db.prepare('SELECT exit_status, pos_amount, total FROM transactions WHERE id = ?').get(tx.id); // đọc lại: tx được đọc trước khi ghi số tiền
+    return { ok: true, duplicate: dup, ...(warnings.length ? { warnings } : {}), transactionId: tx.id, status: 'paid', guardCheck: !tx.guard_skipped,
+      exitStatus: now.exit_status, amountMatches: money(now.pos_amount) === now.total };
+  };
   if (tx.status === 'paid') {
     // Báo lại: không tạo thêm khoản thu, nhưng nhận bill nếu lần trước chưa gửi.
     if (Number.isInteger(body.amount) && tx.pos_amount != null && body.amount !== tx.pos_amount) throw conflict('PAID_MISMATCH', 'Đơn này đã được báo thanh toán với số tiền khác. Không ghi đè', { amount: tx.pos_amount });

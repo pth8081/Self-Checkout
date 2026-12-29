@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 7.2 (2026-12-29)
+
+- Sửa trường amountMatches trả về cho Dsmart POS: lần báo thanh toán đầu tiên luôn báo sai là số tiền không khớp
+
 ## 7.1 (2026-12-29)
 
 - Xử lý 9 lỗ hổng mức trung bình: đếm giao dịch theo đơn, hàng thêm chỉ tính trên đơn có danh sách hàng, bắt buộc và cảnh báo khóa API, lọc toàn bộ nhật ký, nhập lại mật khẩu khi đổi Mã điểm hoặc thời hạn lưu, khóa chức năng cũ ở giỏ QR; sửa lỗi thiếu 1 đơn vị khi bấm + lúc mất mạng
