@@ -207,16 +207,33 @@ export default async function adminRoutes(app) {
     const dayStats = (storeId, date) => {
       const w = storeId ? 'AND p.store_id = ?' : '';
       const a = storeId ? [date, storeId] : [date];
-      const p = db.prepare(`SELECT COUNT(CASE WHEN kind='main' THEN 1 END) tx, COALESCE(SUM(amount),0) revenue,
+      const p = db.prepare(`SELECT COUNT(DISTINCT CASE WHEN kind='main' THEN transaction_id END) tx, COALESCE(SUM(amount),0) revenue,
         COALESCE(SUM(CASE WHEN method='cash' THEN amount END),0) cash, COALESCE(SUM(CASE WHEN method='qr_transfer' THEN amount END),0) transfer,
         COALESCE(SUM(CASE WHEN method NOT IN ('cash','qr_transfer') THEN amount END),0) other
         FROM payments p WHERE voided_at IS NULL AND ${sqlLocalDate('collected_at')} = ? ${w}`).get(...a);
       const w2 = storeId ? 'AND store_id = ?' : '';
       const c = db.prepare(`SELECT COUNT(*) checks, COALESCE(SUM(CASE WHEN result='mismatch' THEN 1 ELSE 0 END),0) mismatches FROM exit_checks WHERE ${sqlLocalDate('created_at')} = ? ${w2}`).get(...a);
       // Hàng thu ngân thêm ở quầy so với giỏ khách quét (khách lấy mà chưa quét) và khách bớt
-      const x = db.prepare(`SELECT COUNT(CASE WHEN extra_qty > 0 THEN 1 END) extraTx, COALESCE(SUM(extra_qty),0) extraQty, COALESCE(SUM(extra_value),0) extraValue, COUNT(CASE WHEN less_qty > 0 THEN 1 END) lessTx
+      const x = db.prepare(`SELECT COUNT(CASE WHEN extra_qty > 0 THEN 1 END) extraTx, COALESCE(SUM(extra_qty),0) extraQty, COALESCE(SUM(extra_value),0) extraValue, COUNT(CASE WHEN less_qty > 0 THEN 1 END) lessTx,
+        COUNT(CASE WHEN pos_bill_json IS NOT NULL THEN 1 END) lineTx
         FROM transactions WHERE status = 'paid' AND ${sqlLocalDate('paid_at')} = ? ${w2}`).get(...a);
-      return { ...p, checks: c.checks, mismatches: c.mismatches, extraTx: x.extraTx, extraQty: x.extraQty, extraValue: x.extraValue, lessTx: x.lessTx };
+      return { ...p, checks: c.checks, mismatches: c.mismatches, extraTx: x.extraTx, extraQty: x.extraQty, extraValue: x.extraValue, lessTx: x.lessTx, lineTx: x.lineTx }; // lineTx: số đơn Dsmart POS có gửi danh sách hàng, chỉ các đơn này mới biết có hàng thêm hay không
+    };
+    /** Khóa API còn dùng được ở chi nhánh (khóa riêng của chi nhánh hoặc khóa toàn chuỗi). */
+    const usableKeys = (storeId) => db.prepare('SELECT last_used_at, expires_at FROM integration_keys WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?) AND (store_id IS NULL OR store_id = ?)').all(nowIso(), storeId);
+    const needKey = (storeId) => {
+      if (!usableKeys(storeId).length) throw conflict('NO_POS_KEY', 'Chưa có khóa API cho Dsmart POS dùng được ở chi nhánh này. Hãy tạo khóa ở mục Tích hợp trước');
+    };
+    /** Chi nhánh đang bật giỏ QR mà không có khóa, hoặc khóa đang dùng sắp hết hạn trong khi Dsmart POS chưa chuyển sang khóa mới. */
+    const keyWarnings = () => {
+      const missing = [], expiring = [];
+      for (const st of db.prepare("SELECT s.id, s.name FROM stores s JOIN store_config c ON c.store_id = s.id WHERE s.enabled = 1 AND c.checkout_mode = 'basket' ORDER BY s.name").all()) {
+        const ks = usableKeys(st.id);
+        if (!ks.length) { missing.push(st); continue; }
+        const ends = ks.filter((k) => k.expires_at).map((k) => k.expires_at).sort();
+        if (ends.length && !ks.some((k) => !k.expires_at && k.last_used_at)) expiring.push({ ...st, at: ends.at(-1) });
+      }
+      return { missing, expiring };
     };
     const lagMinutes = (storeId) => {
       const t = ctx.pos.lastSync(storeId);
@@ -242,10 +259,11 @@ export default async function adminRoutes(app) {
       const enabled = stores.filter((x) => x.enabled).length;
       return {
         date,
-        tiles: { transactions: total.tx, revenue: total.revenue, mismatchRate: total.tx ? total.mismatches / total.tx : 0, enabledStores: enabled, totalStores: stores.length },
+        tiles: { transactions: total.tx, revenue: total.revenue, extraTx: total.extraTx, lineTx: total.lineTx, mismatchRate: total.tx ? total.mismatches / total.tx : 0, enabledStores: enabled, totalStores: stores.length },
         revenue7: days, stores,
         alerts: {
           priceApi: priceStatus(ctx),
+          posKeys: keyWarnings(),
           stalePos: stores.filter((x) => x.enabled && x.posStale).map((x) => ({ id: x.id, name: x.name, lag: x.posLagMinutes, limit: x.staleLimit })),
           pendingInvoices: db.prepare(`SELECT COUNT(*) n FROM invoices WHERE status='pending'`).get().n,
           posIssues: listIssues(ctx, { args: [], w: () => '1=1' }).counts,
@@ -343,13 +361,19 @@ export default async function adminRoutes(app) {
         if (c.checkout_mode !== 'basket' && c.payment_source !== 'pos' && !c.pay_cash && !(c.pay_qr && c.bank_bin && c.bank_account)) throw conflict('NO_PAYMENT', 'Hãy bật ít nhất một cách thanh toán dùng được trước khi bật chi nhánh');
         if (!priceConfig(db).enabled && !db.prepare('SELECT 1 FROM product_cache WHERE store_id = ? LIMIT 1').get(id)) throw conflict('NO_PRODUCTS', 'Chi nhánh chưa có dữ liệu sản phẩm, hãy đồng bộ Dsmart POS trước');
         if (c.checkout_mode === 'basket' && !posCode) throw conflict('NO_POS_CODE', 'Hãy nhập Mã điểm của chi nhánh (mã trong hệ thống giá và Dsmart POS) trước khi bật');
+        if (c.checkout_mode === 'basket' && !st.enabled) needKey(id);
       }
       const nm = b.name === undefined ? st.name : String(b.name).trim();
       if (typeof b.name !== 'undefined' && (typeof b.name !== 'string' || !nm || nm.length > 80 || /[<>"]/.test(nm))) throw bad('BAD_NAME', 'Tên chi nhánh tối đa 80 ký tự, không chứa < > "');
       if (b.address !== undefined && (typeof b.address !== 'string' || b.address.length > 200)) throw bad('BAD_ADDRESS', 'Địa chỉ tối đa 200 ký tự');
-      db.prepare('UPDATE stores SET name = ?, address = ?, enabled = ?, pos_code = ? WHERE id = ?')
-        .run(nm, b.address ?? st.address, b.enabled === undefined ? st.enabled : (b.enabled ? 1 : 0), posCode, id);
-      audit(db, { storeId: id, actorType: 'admin', actorId: req.user.id, action: 'store.updated', entity: 'store', entityId: id, data: b });
+      const enabled = b.enabled === undefined ? st.enabled : (b.enabled ? 1 : 0);
+      if (enabled !== st.enabled || (posCode || '') !== (st.pos_code || '')) reauth(req); // bật, tắt chi nhánh hoặc đổi Mã điểm ảnh hưởng ngay tới việc thu tiền
+      db.prepare('UPDATE stores SET name = ?, address = ?, enabled = ?, pos_code = ? WHERE id = ?').run(nm, b.address ?? st.address, enabled, posCode, id);
+      const old = { name: st.name, address: st.address, enabled: !!st.enabled, posCode: st.pos_code || '' };
+      const now = { name: nm, address: b.address ?? st.address, enabled: !!enabled, posCode: posCode || '' };
+      const diff = Object.keys(now).filter((k) => now[k] !== old[k]);
+      const pick = (o) => Object.fromEntries(diff.map((k) => [k, o[k]]));
+      audit(db, { storeId: id, actorType: 'admin', actorId: req.user.id, action: 'store.updated', entity: 'store', entityId: id, data: { ...pick(now), before: pick(old) } });
       return { store: storeRow(db.prepare('SELECT * FROM stores WHERE id = ?').get(id)) };
     });
     s.put('/stores/:id/config', async (req) => {
@@ -386,9 +410,7 @@ export default async function adminRoutes(app) {
       }
       if (b.paymentSource !== undefined) {
         if (!['manual', 'pos'].includes(b.paymentSource)) throw bad('BAD_SOURCE', 'Nguồn thu tiền chỉ có manual hoặc pos');
-        if (b.paymentSource === 'pos' && !db.prepare('SELECT 1 FROM integration_keys WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?) AND (store_id IS NULL OR store_id = ?)').get(nowIso(), id)) {
-          throw conflict('NO_POS_KEY', 'Chưa có khóa API cho Dsmart POS dùng được ở chi nhánh này. Hãy tạo khóa ở mục Tích hợp trước');
-        }
+        if (b.paymentSource === 'pos') needKey(id);
         if (b.paymentSource !== cur.payment_source) {
           const pend = db.prepare(`SELECT COUNT(*) n FROM transactions WHERE store_id = ? AND status = 'awaiting_counter'`).get(id).n;
           if (pend) throw conflict('CARTS_PENDING', `Còn ${pend} giỏ đang chờ thu. Hãy thu hoặc hủy hết rồi mới đổi cách thu tiền`);
@@ -401,6 +423,7 @@ export default async function adminRoutes(app) {
         if (b.checkoutMode !== cur.checkout_mode) {
           const pend = db.prepare(`SELECT COUNT(*) n FROM transactions WHERE store_id = ? AND status = 'awaiting_counter'`).get(id).n;
           if (pend) throw conflict('CARTS_PENDING', `Còn ${pend} giỏ đang chờ. Hãy xử lý hết rồi mới đổi chế độ`);
+          if (b.checkoutMode === 'basket' && db.prepare('SELECT enabled FROM stores WHERE id = ?').get(id).enabled) needKey(id); // chi nhánh đang tắt thì kiểm tra khi bật
         }
         n.checkout_mode = b.checkoutMode;
       }
@@ -419,7 +442,11 @@ export default async function adminRoutes(app) {
       if (cur.guard_check && !n.guard_check) {
         for (const t of db.prepare(`SELECT * FROM transactions WHERE store_id = ? AND status = 'paid' AND exit_status != 'exited'`).all(id)) markExited(db, t, { id: 'SYSTEM' }, 'Tắt bước bảo vệ');
       }
-      audit(db, { storeId: id, actorType: 'admin', actorId: req.user.id, action: 'store.config_updated', entity: 'store', entityId: id, data: b });
+      const COLS = { payCash: 'pay_cash', payQr: 'pay_qr', randomCheckRate: 'random_check_rate', rateFirstTime: 'rate_first_time', rateHighValue: 'rate_high_value', highValueThreshold: 'high_value_threshold',
+        posStaleMinutes: 'pos_stale_minutes', paymentSource: 'payment_source', guardCheck: 'guard_check', checkoutMode: 'checkout_mode' };
+      const before = Object.fromEntries(Object.keys(b).filter((k) => COLS[k]).map((k) => [k, typeof b[k] === 'boolean' ? !!cur[COLS[k]] : cur[COLS[k]]]));
+      if (b.bank) before.bank = { bin: cur.bank_bin, name: cur.bank_name, account: cur.bank_account, holder: cur.bank_holder };
+      audit(db, { storeId: id, actorType: 'admin', actorId: req.user.id, action: 'store.config_updated', entity: 'store', entityId: id, data: { ...b, before } });
       return { store: storeRow(db.prepare('SELECT * FROM stores WHERE id = ?').get(id)) };
     });
 
@@ -429,8 +456,10 @@ export default async function adminRoutes(app) {
       chainOnly(req);
       const r = validateRetention(req.body);
       if (r.error) throw bad('BAD_RETENTION', r.error);
-      setSetting(db, RETENTION_KEY, { ...retentionConfig(db), ...r.value });
-      audit(db, { actorType: 'admin', actorId: req.user.id, action: 'retention.config_saved', entity: 'settings', entityId: RETENTION_KEY, data: r.value });
+      reauth(req); // rút ngắn thời hạn là xóa hẳn dữ liệu cũ
+      const before = retentionConfig(db);
+      setSetting(db, RETENTION_KEY, { ...before, ...r.value });
+      audit(db, { actorType: 'admin', actorId: req.user.id, action: 'retention.config_saved', entity: 'settings', entityId: RETENTION_KEY, data: { before, after: retentionConfig(db) } });
       return { config: retentionConfig(db) };
     });
     s.post('/integrations/retention/run', async (req) => {
@@ -463,7 +492,9 @@ export default async function adminRoutes(app) {
     s.post('/pos-points/apply', async (req) => {
       chainOnly(req);
       const parsed = pointsFile(req);
-      const r = applyPoints(db, parsed);
+      if (matchPoints(db, parsed).rows.some((r) => r.status === 'ok')) reauth(req); // có đổi Mã điểm của chi nhánh
+      const { changed, ...r } = applyPoints(db, parsed);
+      for (const c of changed) audit(db, { storeId: c.id, actorType: 'admin', actorId: req.user.id, action: 'store.updated', entity: 'store', entityId: c.id, data: { posCode: c.posCode, before: { posCode: c.before }, source: 'file' } });
       audit(db, { actorType: 'admin', actorId: req.user.id, action: 'pos_points.imported', entity: 'settings', entityId: 'pos_points', data: { saved: r.saved, assigned: r.assigned, ...r.summary } });
       return r;
     });
@@ -744,17 +775,17 @@ export default async function adminRoutes(app) {
         rows.push({ date, ...dayStats(storeId, date) });
       }
       const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
-      const totals = { tx: sum('tx'), revenue: sum('revenue'), cash: sum('cash'), transfer: sum('transfer'), other: sum('other'), checks: sum('checks'), mismatches: sum('mismatches'), extraTx: sum('extraTx'), extraQty: sum('extraQty'), extraValue: sum('extraValue'), lessTx: sum('lessTx') };
-      totals.extraRate = totals.tx ? totals.extraTx / totals.tx : 0;
+      const totals = { tx: sum('tx'), revenue: sum('revenue'), cash: sum('cash'), transfer: sum('transfer'), other: sum('other'), checks: sum('checks'), mismatches: sum('mismatches'), extraTx: sum('extraTx'), extraQty: sum('extraQty'), extraValue: sum('extraValue'), lessTx: sum('lessTx'), lineTx: sum('lineTx') };
+      totals.extraRate = totals.lineTx ? totals.extraTx / totals.lineTx : null; // chỉ tính trên đơn có danh sách hàng
       totals.mismatchRate = totals.tx ? totals.mismatches / totals.tx : 0;
       return { from, to, storeId, rows, totals };
     };
     s.get('/reports', async (req) => buildReport(req));
     s.get('/reports.csv', async (req, reply) => {
       const r = buildReport(req);
-      const lines = ['Ngày,Giao dịch,Doanh thu,Tiền mặt,Chuyển khoản,Khác,Lượt kiểm tra,Chênh lệch,Giao dịch có hàng thêm ở quầy,Số mặt hàng thêm,Giá trị hàng thêm,Giao dịch khách bớt hàng'];
-      for (const x of r.rows) lines.push([x.date, x.tx, x.revenue, x.cash, x.transfer, x.other, x.checks, x.mismatches, x.extraTx, x.extraQty, x.extraValue, x.lessTx].join(','));
-      lines.push(['Tổng', r.totals.tx, r.totals.revenue, r.totals.cash, r.totals.transfer, r.totals.other, r.totals.checks, r.totals.mismatches, r.totals.extraTx, r.totals.extraQty, r.totals.extraValue, r.totals.lessTx].join(','));
+      const lines = ['Ngày,Giao dịch,Doanh thu,Tiền mặt,Chuyển khoản,Khác,Lượt kiểm tra,Chênh lệch,Giao dịch có hàng thêm ở quầy,Số mặt hàng thêm,Giá trị hàng thêm,Giao dịch khách bớt hàng,Giao dịch có danh sách hàng từ Dsmart POS'];
+      for (const x of r.rows) lines.push([x.date, x.tx, x.revenue, x.cash, x.transfer, x.other, x.checks, x.mismatches, x.extraTx, x.extraQty, x.extraValue, x.lessTx, x.lineTx].join(','));
+      lines.push(['Tổng', r.totals.tx, r.totals.revenue, r.totals.cash, r.totals.transfer, r.totals.other, r.totals.checks, r.totals.mismatches, r.totals.extraTx, r.totals.extraQty, r.totals.extraValue, r.totals.lessTx, r.totals.lineTx].join(','));
       reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="bao-cao-${r.from}-${r.to}.csv"`);
       return '﻿' + lines.join('\r\n');
     });
@@ -959,7 +990,7 @@ export default async function adminRoutes(app) {
       const live = new Date(Date.now() - 2 * 3600_000).toISOString();
       let byStore;
       if (sc.all) {
-        const pay = byStoreId(`SELECT store_id, COUNT(CASE WHEN kind='main' THEN 1 END) tx, COALESCE(SUM(amount),0) revenue FROM payments WHERE voided_at IS NULL AND ${sqlLocalDate('collected_at')} = ? GROUP BY store_id`, date);
+        const pay = byStoreId(`SELECT store_id, COUNT(DISTINCT CASE WHEN kind='main' THEN transaction_id END) tx, COALESCE(SUM(amount),0) revenue FROM payments WHERE voided_at IS NULL AND ${sqlLocalDate('collected_at')} = ? GROUP BY store_id`, date);
         const shop = byStoreId(`SELECT store_id, COUNT(*) n FROM scan_sessions WHERE status IN ('active','locked') AND last_activity >= ? GROUP BY store_id`, live);
         const wait = byStoreId(`SELECT store_id, COUNT(*) n FROM transactions WHERE status='awaiting_counter' GROUP BY store_id`);
         byStore = allStores().filter((x) => x.enabled || pay[x.id] || wait[x.id]).map((x) => ({ storeId: x.id, name: x.name, transactions: pay[x.id]?.tx || 0, revenue: pay[x.id]?.revenue || 0, inStore: shop[x.id]?.n || 0, waiting: wait[x.id]?.n || 0 }));
@@ -968,7 +999,7 @@ export default async function adminRoutes(app) {
         .map((t) => txView(ctx, t));
       const inStore = db.prepare(`SELECT COUNT(*) n FROM scan_sessions WHERE ${sc.w()} AND status IN ('active','locked') AND last_activity >= ?`)
         .get(...sc.args, live).n;
-      return { date, storeId, tiles: { transactions: d.tx, revenue: d.revenue, cash: d.cash, transfer: d.transfer, other: d.other, checks: d.checks, mismatches: d.mismatches, extraTx: d.extraTx, extraQty: d.extraQty, extraValue: d.extraValue, lessTx: d.lessTx }, inStore, recent, byStore,
+      return { date, storeId, tiles: { transactions: d.tx, revenue: d.revenue, cash: d.cash, transfer: d.transfer, other: d.other, checks: d.checks, mismatches: d.mismatches, extraTx: d.extraTx, extraQty: d.extraQty, extraValue: d.extraValue, lessTx: d.lessTx, lineTx: d.lineTx }, inStore, recent, byStore,
         waiting: db.prepare(`SELECT COUNT(*) n FROM transactions WHERE ${sc.w()} AND status='awaiting_counter'`).get(...sc.args).n,
         held: db.prepare(`SELECT COUNT(*) n FROM transactions WHERE ${sc.w()} AND exit_status='held'`).get(...sc.args).n };
     });
@@ -1109,13 +1140,14 @@ export default async function adminRoutes(app) {
     const shiftsOn = (sc, date) => db.prepare(`SELECT sh.*, st.name FROM shifts sh JOIN staff st ON st.id = sh.staff_id WHERE ${sc.w('sh.store_id')} AND ${sqlLocalDate('sh.started_at')} = ? ORDER BY sh.started_at`).all(...sc.args, date)
       .map((sh) => ({ id: sh.id, storeId: sh.store_id, staffId: sh.staff_id, name: sh.name, kind: sh.kind, startedAt: sh.started_at, endedAt: sh.ended_at, open: !sh.ended_at,
         systemCash: sh.ended_at ? sh.system_cash : shiftStats(db, sh).cash, countedCash: sh.counted_cash, diff: sh.diff, note: sh.note }));
-    const transfersOn = (sc, date) => db.prepare(`SELECT p.store_id, p.amount, t.transfer_content content, t.id FROM payments p JOIN transactions t ON t.id = p.transaction_id
+    const transfersOn = (sc, date) => db.prepare(`SELECT p.store_id, p.amount, p.provider, t.transfer_content content, t.id FROM payments p JOIN transactions t ON t.id = p.transaction_id
         WHERE ${sc.w('p.store_id')} AND p.method = 'qr_transfer' AND p.voided_at IS NULL AND ${sqlLocalDate('p.collected_at')} = ? ORDER BY p.id`).all(...sc.args, date);
     /** So chuyển khoản trong hệ thống với sao kê (dòng statements mới nhất của ngày, có thể chưa có). */
     const matchTransfers = (rows, stmt) => {
-      const sys = rows.map(({ store_id, ...x }) => x);
+      const sys = rows.map(({ store_id, provider, ...x }) => x);
+      const own = rows.filter((p) => p.provider !== 'pos').length; // khoản BRG tự thu theo quy trình cũ, không tính khoản Dsmart POS báo sang
       const lines = stmt ? JSON.parse(stmt.lines) : null;
-      let transfer = { systemTotal: sys.reduce((a, x) => a + x.amount, 0), count: sys.length, statement: null };
+      let transfer = { systemTotal: sys.reduce((a, x) => a + x.amount, 0), count: sys.length, own, statement: null };
       if (lines) {
         const used = new Set(); const matched = []; const onlySystem = [];
         for (const p of sys) {
@@ -1137,7 +1169,7 @@ export default async function adminRoutes(app) {
       if (!sc.all) return reconcile(sc.id, date);
       const names = storeNames(), shifts = shiftsOn(sc, date), sys = transfersOn(sc, date);
       const stmts = Object.fromEntries(db.prepare('SELECT * FROM statements WHERE date = ? ORDER BY id').all(date).map((x) => [x.store_id, x])); // dòng sau (mới hơn) thay dòng trước
-      const stores = allStores().map((x) => { const t = matchTransfers(sys.filter((p) => p.store_id === x.id), stmts[x.id]); return { storeId: x.id, name: x.name, enabled: !!x.enabled, systemTotal: t.systemTotal, count: t.count,
+      const stores = allStores().map((x) => { const t = matchTransfers(sys.filter((p) => p.store_id === x.id), stmts[x.id]); return { storeId: x.id, name: x.name, enabled: !!x.enabled, systemTotal: t.systemTotal, count: t.count, own: t.own,
         statement: t.statement ? { total: t.statement.total, differs: t.statement.onlySystem.length + t.statement.onlyStatement.length } : null }; }).filter((x) => x.enabled || x.count || x.statement);
       return { date, shifts: shifts.map((x) => ({ ...x, storeName: names[x.storeId] })), stores };
     });
@@ -1173,10 +1205,26 @@ export default async function adminRoutes(app) {
     s.get('/audit', async (req) => {
       if (req.user.role === 'branch_admin' && !req.user.store_id) throw forbidden('NO_STORE', 'Tài khoản chưa gắn chi nhánh');
       const storeId = req.user.role === 'branch_admin' ? req.user.store_id : (req.query.storeId ? String(req.query.storeId).toUpperCase() : null);
-      const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
-      const rows = storeId ? db.prepare('SELECT * FROM audit_events WHERE store_id = ? ORDER BY id DESC LIMIT ?').all(storeId, limit)
-        : db.prepare('SELECT * FROM audit_events ORDER BY id DESC LIMIT ?').all(limit);
-      return { events: rows.map((r) => ({ id: r.id, ts: r.ts, storeId: r.store_id, actorType: r.actor_type, actorId: r.actor_id, action: r.action, entity: r.entity, entityId: r.entity_id, data: r.data ? JSON.parse(r.data) : null })) };
+      const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit)) || 60));
+      // Lọc trên toàn bộ nhật ký, không chỉ các dòng mới nhất. before: mã dòng cuối của trang trước, để xem tiếp.
+      const where = ['1=1'], args = [];
+      const add = (sql, ...a) => { where.push(sql); args.push(...a); };
+      if (storeId) add('store_id = ?', storeId);
+      if (['admin', 'staff', 'customer', 'system'].includes(req.query.kind)) add('actor_type = ?', req.query.kind);
+      if (req.query.action) add('action = ?', String(req.query.action).slice(0, 60));
+      const day = (v) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? Date.parse(`${v}T00:00:00+07:00`) : NaN; if (!Number.isFinite(t)) throw bad('BAD_DATE', 'Ngày không hợp lệ'); return t; };
+      if (req.query.from) add('ts >= ?', new Date(day(req.query.from)).toISOString());
+      if (req.query.to) add('ts < ?', new Date(day(req.query.to) + 86400_000).toISOString());
+      const q = String(req.query.q || '').trim().slice(0, 60);
+      if (q) {
+        const like = `%${q.replace(/[%_[\]]/g, '_').toLowerCase()}%`;
+        const codes = String(req.query.actions || '').split(',').filter((x) => /^[a-z0-9_.]{1,60}$/.test(x)).slice(0, 100); // trang quản trị gửi mã của các hành động có tên tiếng Việt khớp ô tìm
+        add(`(LOWER(actor_id) LIKE ? OR LOWER(entity_id) LIKE ? OR action LIKE ?${codes.length ? ` OR action IN (${codes.map(() => '?').join(',')})` : ''})`, like, like, like, ...codes);
+      }
+      const before = Math.floor(Number(req.query.before)); if (before > 0) add('id < ?', before);
+      const found = db.prepare(`SELECT * FROM audit_events WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args, limit + 1);
+      const rows = found.slice(0, limit);
+      return { next: found.length > limit ? rows.at(-1).id : null, events: rows.map((r) => ({ id: r.id, ts: r.ts, storeId: r.store_id, actorType: r.actor_type, actorId: r.actor_id, action: r.action, entity: r.entity, entityId: r.entity_id, data: r.data ? JSON.parse(r.data) : null })) };
     });
   });
 }

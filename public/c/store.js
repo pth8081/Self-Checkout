@@ -58,13 +58,17 @@ export function useStore() {
 // ---------- Tính giỏ hàng (cộng thao tác đang chờ đồng bộ) ----------
 const lineDiscount = (it) => (it.promoMin && it.promoOff ? Math.floor(it.qty / it.promoMin) * it.promoOff : 0);
 
+/** Số lần quét cùng mặt hàng đang nằm trước vị trí n của hàng đợi. Số lượng ở thao tác setQty là số tuyệt đối đã gồm các lần quét này. */
+const sameCode = (a, b) => String(a ?? '').replace(/^0+/, '') === String(b ?? '').replace(/^0+/, '');
+const scansBefore = (queue, n, it) => (it ? queue.slice(0, n).filter((o) => o.type === 'scan' && (sameCode(o.barcode, it.barcode) || sameCode(o.barcode, it.sku))).length : 0);
+
 /** Giỏ hàng để hiển thị: bản từ máy chủ + thao tác chưa gửi (đổi số lượng, xóa) + mặt hàng quét khi mất mạng. */
 export function cartView(s) {
   const server = s.session?.items || [];
   const over = new Map(); // itemId -> qty mới
   const pending = new Map(); // barcode -> số lần quét chờ đồng bộ
-  for (const op of s.queue) {
-    if (op.type === 'setQty') over.set(op.itemId, op.qty);
+  for (const [n, op] of s.queue.entries()) {
+    if (op.type === 'setQty') over.set(op.itemId, Math.max(0, op.qty - scansBefore(s.queue, n, server.find((it) => it.id === op.itemId)))); // các lần quét chờ gửi hiện ở dòng riêng
     else if (op.type === 'remove') over.set(op.itemId, 0);
     else if (op.type === 'scan') pending.set(op.barcode, (pending.get(op.barcode) || 0) + 1);
   }
@@ -149,14 +153,16 @@ async function leaveSettled() {
   const tx = old.transaction;
   // Các thao tác chưa gửi, tính lại cho giỏ mới. Đổi số lượng là "tổng muốn mua", nên trừ phần đã trả.
   const rest = () => {
-    const want = new Map(), out = [];
-    for (const o of state.queue) { if (o.type === 'scan') out.push(o); else want.set(o.itemId, { ...o, qty: o.type === 'remove' ? 0 : o.qty }); }
-    for (const o of want.values()) {
+    const out = [], last = new Map(state.queue.map((o, n) => [o.type === 'scan' ? `s${n}` : o.itemId, n])); // mỗi dòng chỉ cần lần đổi số lượng cuối
+    for (const [n, o] of state.queue.entries()) {
+      if (o.type === 'scan') { out.push(o); continue; }
+      if (last.get(o.itemId) !== n) continue;
       const it = old.items.find((x) => x.id === o.itemId);
       const sku = it?.sku ?? skuOf.get(o.itemId);
-      const qty = o.qty - (old.paidQty?.[sku] || 0);
-      if (!it) out.unshift({ ...o, type: 'setQty', qty: Math.max(0, qty) }); // dòng này máy chủ đã chuyển sang giỏ mới, mã dòng giữ nguyên. Đặt trước các lần quét để số lượng tuyệt đối không đè mất lần quét
-      else for (let k = 0; k < qty; k++) out.push({ id: `${o.id}-${k}`, type: 'scan', barcode: it.barcode });
+      const qty = o.type === 'remove' ? 0 : o.qty - (old.paidQty?.[sku] || 0);
+      // Dòng máy chủ đã chuyển sang giỏ mới (mã dòng giữ nguyên): giữ đúng thứ tự, vì số lượng này đã gồm các lần quét đứng trước, kể cả lần quét máy chủ đã nhận mà điện thoại chưa biết.
+      if (!it) out.push({ ...o, type: 'setQty', qty: Math.max(0, qty) });
+      else for (let k = scansBefore(state.queue, n, it); k < qty; k++) out.push({ id: `${o.id}-${k}`, type: 'scan', barcode: it.barcode });
     }
     return out;
   };
@@ -390,7 +396,9 @@ export async function scan(barcode) {
 }
 
 export async function setQty(itemId, qty) {
-  const op = { id: uid(), type: 'setQty', itemId, qty };
+  // Số khách thấy ở dòng này chưa gồm các lần quét còn chờ gửi. Máy chủ xử lý các lần quét đó trước, nên cộng vào để không bị đè mất.
+  const it = state.session?.items.find((x) => x.id === itemId);
+  const op = { id: uid(), type: 'setQty', itemId, barcode: it?.barcode, qty: qty + scansBefore(state.queue, state.queue.length, it) };
   enqueue(op);
   const map = await flush(new Set([op.id]));
   return map?.get(op.id) || { pending: true, ok: true };

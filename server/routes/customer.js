@@ -169,6 +169,7 @@ export default async function customerRoutes(app) {
   // ---- Hóa đơn & đánh giá ----
   app.post('/transactions/:id/invoice', async (req) => {
     const tx = ownTx(req);
+    if (tx.method === 'basket' || tx.pos_order_ref) throw conflict('INVOICE_BY_POS', 'Hóa đơn điện tử của đơn này do Dsmart POS xuất. Hãy xem ở bill hoặc hỏi thu ngân');
     if (tx.status !== 'paid') throw conflict('NOT_PAID', 'Đơn hàng chưa thanh toán');
     const email = String(req.body?.email || '').trim();
     const company = req.body?.company;

@@ -18,7 +18,7 @@ const rawApi = createApi({
 });
 
 /** Cờ chi nhánh: pos = thu tiền qua Dsmart POS, guard = có bước kiểm tra của bảo vệ ở cổng ra. */
-export const flagsOf = (store) => ({ pos: store?.paymentSource === 'pos', guard: store?.guardCheck !== false });
+export const flagsOf = (store) => ({ pos: store?.paymentSource === 'pos' || !!store?.basket, guard: store?.guardCheck !== false && !store?.basket });
 export const POS_TEXT = 'Chi nhánh này thu tiền trên máy tính tiền (Dsmart POS). Thu ngân quét mã giỏ hàng của khách trong phần mềm Dsmart POS. Hệ thống tự xác nhận khi Dsmart POS báo đã thanh toán.';
 export const GUARD_TEXT = 'Chi nhánh này không dùng bước kiểm tra của bảo vệ. Khách thanh toán xong là ra luôn, không có mã QR ra cổng.';
 const FLAG_MSG = { POS_MODE: 'Chi nhánh đã chuyển sang thu tiền trên Dsmart POS. Thu ngân quét mã giỏ hàng trong phần mềm Dsmart POS.', GUARD_DISABLED: 'Chi nhánh không còn dùng bước kiểm tra của bảo vệ ở cổng ra.' };

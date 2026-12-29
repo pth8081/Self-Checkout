@@ -109,7 +109,9 @@ Việc quản lý cần làm:
 | **Đơn đã hủy sau khi khách ra** | Xem nhật ký và xác minh với Dsmart POS, xử lý hàng hóa theo quy định của cửa hàng |
 | **Đối soát cuối ngày** | So số giao dịch và số tiền BRG đã thu trong ngày với báo cáo bán hàng của Dsmart POS (đơn có nguồn Scan & Checkout). Chênh lệch phải giải thích được |
 
-Tiền mặt và chuyển khoản ở chế độ Dsmart POS **do Dsmart POS đối soát** (két theo ca của Dsmart POS, sao kê theo Dsmart POS). Các màn đối soát tiền mặt và sao kê trong BRG chỉ còn ý nghĩa cho chi nhánh tự thu.
+Tiền mặt và chuyển khoản ở chế độ Dsmart POS **do Dsmart POS đối soát** (két theo ca của Dsmart POS, sao kê theo Dsmart POS). Các màn đối soát tiền mặt và sao kê trong BRG chỉ còn ý nghĩa cho chi nhánh tự thu, nên trang Đối soát ẩn chúng ở chi nhánh dùng giỏ QR (trừ khi ngày đang xem còn số liệu cũ).
+
+**Có hàng thêm ở quầy** (trang Hôm nay, Báo cáo, Tổng quan) chỉ biết được khi Dsmart POS gửi danh sách hàng lúc báo thanh toán. Ví dụ `2/15 đơn`: 15 đơn có danh sách hàng, trong đó 2 đơn có hàng thêm. "Chưa có số liệu" nghĩa là chưa đơn nào có danh sách hàng, không phải là không có hàng thêm.
 
 ## Truy vết một giao dịch
 

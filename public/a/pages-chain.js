@@ -1,6 +1,6 @@
 // Các trang quản trị: tổng quan, chi nhánh, tích hợp, báo cáo, tài khoản, nhật ký.
-import { html, useState, useEffect, useMemo, useAsync, fmt, go, toast, Sheet, Switch, Field, Spinner, QR, copyText, saveBlob, todayStr } from '/shared/lib.js';
-import { api, S, passkeyCreate, ROLE_VI, STAFF_ROLES, BIN_NOTE, PAY_SOURCE, isPos, noGuard, cfgOf, ALL, PageHead, Tabs, Fold, Tile, Async, BarChart, StoreBar, useBusy, useDebounced, dm, addDays, actionLabel, ACTOR_VI, auditDetail, Icon, Pill, Banner, Empty, Confirm, ErrorBox } from '/a/common.js';
+import { html, useState, useEffect, useRef, useAsync, fmt, go, toast, Sheet, Switch, Field, Spinner, QR, copyText, saveBlob, todayStr } from '/shared/lib.js';
+import { api, S, passkeyCreate, ROLE_VI, STAFF_ROLES, BIN_NOTE, PAY_SOURCE, isPos, noGuard, cfgOf, ALL, extraText, EXTRA_HINT, ACTIONS, PageHead, Tabs, Fold, Tile, Async, BarChart, StoreBar, useBusy, useDebounced, dm, addDays, actionLabel, ACTOR_VI, auditDetail, Icon, Pill, Banner, Empty, Confirm, ErrorBox } from '/a/common.js';
 
 // ============================== A01 Tổng quan chuỗi ==============================
 export function Overview({ stores, setStoreId }) {
@@ -9,7 +9,7 @@ export function Overview({ stores, setStoreId }) {
     <${PageHead} title="Tổng quan chuỗi" sub=${st.data ? `Hôm nay, ${fmt.dateFull(st.data.date)}` : ' '}>
       <button class="btn sm line" onClick=${st.reload} disabled=${st.loading}><${Icon} name="refresh" size=${18}/>Làm mới</button><//>
     <${Async} state=${st}>${(d) => {
-      const al = d.alerts, warns = [];
+      const al = d.alerts, warns = [], ng = noGuard(cfgOf(stores, ALL)); // không chi nhánh nào còn kiểm tra ở cổng
       for (const s of al.stalePos) warns.push(html`<${Banner} key=${s.id} title=${`Dữ liệu Dsmart POS của ${s.name} đang chậm`}>Lần đồng bộ cuối cách đây ${s.lag} phút (ngưỡng cảnh báo ${s.limit} phút).<//>`);
       const pa = al.priceApi;
       if (pa?.enabled) {
@@ -17,6 +17,10 @@ export function Overview({ stores, setStoreId }) {
         else if (pa.okAt) warns.push(html`<${Banner} key="price" tone="ok" icon="check" title="Tra giá (API đối tác): đang hoạt động">Lần tra giá thành công gần nhất: ${pa.okMinutesAgo < 1 ? 'vừa xong' : `${pa.okMinutesAgo} phút trước`}.<//>`);
         else warns.push(html`<${Banner} key="price" tone="info" icon="info" title="Tra giá (API đối tác): đã bật">Chưa có lần tra giá nào từ khi máy chủ khởi động.<//>`);
       }
+      const pk = al.posKeys || {}, names = (l) => l.slice(0, 5).map((x) => x.name).join(', ') + (l.length > 5 ? ` và ${l.length - 5} chi nhánh khác` : '');
+      const toKeys = html`<div style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations?tab=dsmart')}>Mở mục Tích hợp</button></div>`;
+      if (pk.missing?.length) warns.push(html`<${Banner} key="nokey" tone="err" title="Dsmart POS không lấy được giỏ hàng">${names(pk.missing)} đang bật giỏ QR nhưng không có khóa API còn dùng được.${toKeys}<//>`);
+      if (pk.expiring?.length) warns.push(html`<${Banner} key="oldkey" title="Khóa API của Dsmart POS sắp hết hạn">${names(pk.expiring)}: khóa cũ hết hạn lúc ${fmt.when(pk.expiring[0].at)}, Dsmart POS chưa dùng khóa mới. Hãy nhắc Dsmart POS đổi khóa trước giờ này.${toKeys}<//>`);
       if (al.pendingInvoices > 0) warns.push(html`<${Banner} key="inv" icon="receipt" title=${`${al.pendingInvoices} hóa đơn điện tử đang treo`}>Vào Tích hợp, tab Chuyển khoản & hóa đơn để thử xuất lại.<//>`);
       const pi = al.posIssues || {};
       const hot = [[pi.rejects, 'lần báo thanh toán bị từ chối'], [pi.double, 'đơn có thể thu hai lần'], [pi.low, 'đơn thu thấp bất thường'], [pi.unpaid, 'giỏ đã quét ở quầy nhưng chưa báo thanh toán']].filter(([n]) => n > 0);
@@ -27,19 +31,19 @@ export function Overview({ stores, setStoreId }) {
       <div class="tiles">
         <${Tile} k="Giao dịch hôm nay" v=${fmt.num(d.tiles.transactions)}/>
         <${Tile} k="Doanh thu hôm nay" v=${fmt.money(d.tiles.revenue)}/>
-        <${Tile} k="Tỷ lệ chênh lệch" v=${fmt.pct(d.tiles.mismatchRate)}/>
+        ${ng ? html`<${Tile} k="Có hàng thêm ở quầy" v=${extraText(d.tiles)}/>` : html`<${Tile} k="Tỷ lệ chênh lệch" v=${fmt.pct(d.tiles.mismatchRate)}/>`}
         <${Tile} k="Chi nhánh đang bật" v=${`${d.tiles.enabledStores}/${d.tiles.totalStores}`}/>
       </div>
       ${warns.length > 0 && html`<div class="stack">${warns}</div>`}
       <div class="card"><h2>Doanh thu 7 ngày</h2>
         <${BarChart} data=${d.revenue7.map((x) => ({ label: dm(x.date), value: x.revenue, hl: x.date === d.date }))} title="Doanh thu 7 ngày gần nhất"/></div>` }, { id: 'chi-nhanh', label: 'Từng chi nhánh', count: d.stores.length, body: html`
       <div class="card"><h2>Chi nhánh</h2>
-        <div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th>Trạng thái</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th><th class="r">Tỷ lệ lệch</th><th>Độ trễ Dsmart POS</th></tr></thead>
+        <div class="tblwrap"><table class="tbl"><thead><tr><th>Chi nhánh</th><th>Trạng thái</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th>${!ng && html`<th class="r">Tỷ lệ lệch</th>`}<th>Độ trễ Dsmart POS</th></tr></thead>
           <tbody>${d.stores.map((s) => html`<tr class="click fold" key=${s.id} tabindex="0" onClick=${() => { setStoreId(s.id); go('/today'); }} onKeyDown=${(e) => e.key === 'Enter' && (setStoreId(s.id), go('/today'))}>
             <td><b>${s.name}</b><div class="sub">${s.id}</div>${(isPos(cfgOf(stores, s.id)) || noGuard(cfgOf(stores, s.id))) && html`<div class="tags">${isPos(cfgOf(stores, s.id)) && html`<span class="tag">Dsmart POS</span>`}${noGuard(cfgOf(stores, s.id)) && html`<span class="tag warn">Không bảo vệ</span>`}</div>`}<${Fold} name=${s.name} sum=${html`${s.enabled ? html`<${Pill} tone="ok">Đang bật<//>` : html`<${Pill}>Đang tắt<//>`}<b>${fmt.money(s.revenue)}</b><span>${fmt.num(s.tx)} giao dịch</span>${s.posStale && html`<${Pill} tone="warn">Chậm ${s.posLagMinutes} phút<//>`}`}/></td>
             <td>${s.enabled ? html`<${Pill} tone="ok">Đang bật<//>` : html`<${Pill}>Đang tắt<//>`}</td>
             <td class="r">${fmt.num(s.tx)}</td><td class="r">${fmt.money(s.revenue)}</td>
-            <td class="r">${s.mismatchRate == null ? '–' : fmt.pct(s.mismatchRate)}</td>
+            ${!ng && html`<td class="r">${s.mismatchRate == null ? '–' : fmt.pct(s.mismatchRate)}</td>`}
             <td>${s.posLagMinutes == null ? html`<${Pill}>Chưa đồng bộ<//>` : s.posStale ? html`<${Pill} tone="warn">Chậm ${s.posLagMinutes} phút<//>` : html`<span>${s.posLagMinutes} phút</span>`}</td></tr>`)}</tbody></table></div>
         <div class="hint">Bấm vào một dòng để xem chi tiết chi nhánh đó.</div></div>` }]}/>`;
     }}<//></div>`;
@@ -751,11 +755,11 @@ export function Reports({ me, stores }) {
       const other = d.totals.other > 0;
       return html`
       <div class="tiles"><${Tile} k="Giao dịch" v=${fmt.num(d.totals.tx)}/><${Tile} k="Doanh thu" v=${fmt.money(d.totals.revenue)}/>${other && html`<${Tile} k="Thu khác (thẻ, ví…)" v=${fmt.money(d.totals.other)}/>`}
-        ${ng ? html`<${Tile} k="Giao dịch có hàng thêm" v=${fmt.num(d.totals.extraTx)}/><${Tile} k="Tỷ lệ có hàng thêm" v=${fmt.pct(d.totals.extraRate)}/><${Tile} k="Giá trị hàng thêm" v=${fmt.money(d.totals.extraValue)}/>` : html`<${Tile} k="Lượt kiểm tra" v=${fmt.num(d.totals.checks)}/><${Tile} k="Chênh lệch" v=${fmt.num(d.totals.mismatches)}/><${Tile} k="Tỷ lệ chênh lệch" v=${fmt.pct(d.totals.mismatchRate)}/>`}</div>
+        ${ng ? html`<${Tile} k="Có hàng thêm ở quầy" v=${extraText(d.totals)}/><${Tile} k="Tỷ lệ có hàng thêm" v=${d.totals.extraRate == null ? '–' : fmt.pct(d.totals.extraRate)}/><${Tile} k="Giá trị hàng thêm" v=${d.totals.lineTx ? fmt.money(d.totals.extraValue) : '–'}/>` : html`<${Tile} k="Lượt kiểm tra" v=${fmt.num(d.totals.checks)}/><${Tile} k="Chênh lệch" v=${fmt.num(d.totals.mismatches)}/><${Tile} k="Tỷ lệ chênh lệch" v=${fmt.pct(d.totals.mismatchRate)}/>`}</div>
       <${Tabs} label="Báo cáo" tabs=${[{ id: 'bieu-do', label: 'Biểu đồ', body: html`<div class="card"><h2>Doanh thu theo ngày</h2><${BarChart} data=${d.rows.map((r) => ({ label: dm(r.date), value: r.revenue, hl: r.date === todayStr() }))}/></div>` }, { id: 'chi-tiet', label: 'Chi tiết theo ngày', body: html`<div class="card"><h2>Chi tiết theo ngày</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Ngày</th><th class="r">Giao dịch</th><th class="r">Doanh thu</th><th class="r">Tiền mặt</th><th class="r">Chuyển khoản</th>${other && html`<th class="r">Khác</th>`}${ng ? html`<th class="r">Có hàng thêm</th><th class="r">Giá trị hàng thêm</th>` : html`<th class="r">Lượt kiểm tra</th><th class="r">Chênh lệch</th>`}</tr></thead>
-        <tbody>${d.rows.map((r) => html`<tr class="fold" key=${r.date}><td>${fmt.dateFull(`${r.date}T12:00:00Z`)}<${Fold} name=${fmt.dateFull(`${r.date}T12:00:00Z`)} sum=${html`<b>${fmt.money(r.revenue)}</b><span>${fmt.num(r.tx)} giao dịch</span>`}/></td><td class="r">${fmt.num(r.tx)}</td><td class="r">${fmt.money(r.revenue)}</td><td class="r">${fmt.money(r.cash)}</td><td class="r">${fmt.money(r.transfer)}</td>${other && html`<td class="r">${fmt.money(r.other)}</td>`}${ng ? html`<td class="r">${fmt.num(r.extraTx)}</td><td class="r">${fmt.money(r.extraValue)}</td>` : html`<td class="r">${fmt.num(r.checks)}</td><td class="r">${fmt.num(r.mismatches)}</td>`}</tr>`)}</tbody>
-        <tfoot><tr><td>Tổng</td><td class="r">${fmt.num(d.totals.tx)}</td><td class="r">${fmt.money(d.totals.revenue)}</td><td class="r">${fmt.money(d.totals.cash)}</td><td class="r">${fmt.money(d.totals.transfer)}</td>${other && html`<td class="r">${fmt.money(d.totals.other)}</td>`}<td class="r">${ng ? '–' : fmt.num(d.totals.checks)}</td><td class="r">${ng ? '–' : fmt.num(d.totals.mismatches)}</td></tr></tfoot></table></div>
-        <div class="hint">${ng ? 'Chi nhánh này không dùng bảo vệ ở cổng ra nên không có kiểm tra ngẫu nhiên (Không áp dụng).' : `Tỷ lệ chênh lệch = số lần chênh lệch / số giao dịch trong kỳ: ${fmt.pct(d.totals.mismatchRate)}.`}${other ? ' "Khác" là tiền thu bằng thẻ, ví điện tử… do Dsmart POS ghi nhận.' : ''}</div></div>` }]}/>`;
+        <tbody>${d.rows.map((r) => html`<tr class="fold" key=${r.date}><td>${fmt.dateFull(`${r.date}T12:00:00Z`)}<${Fold} name=${fmt.dateFull(`${r.date}T12:00:00Z`)} sum=${html`<b>${fmt.money(r.revenue)}</b><span>${fmt.num(r.tx)} giao dịch</span>`}/></td><td class="r">${fmt.num(r.tx)}</td><td class="r">${fmt.money(r.revenue)}</td><td class="r">${fmt.money(r.cash)}</td><td class="r">${fmt.money(r.transfer)}</td>${other && html`<td class="r">${fmt.money(r.other)}</td>`}${ng ? html`<td class="r">${r.lineTx ? `${fmt.num(r.extraTx)}/${fmt.num(r.lineTx)}` : '–'}</td><td class="r">${r.lineTx ? fmt.money(r.extraValue) : '–'}</td>` : html`<td class="r">${fmt.num(r.checks)}</td><td class="r">${fmt.num(r.mismatches)}</td>`}</tr>`)}</tbody>
+        <tfoot><tr><td>Tổng</td><td class="r">${fmt.num(d.totals.tx)}</td><td class="r">${fmt.money(d.totals.revenue)}</td><td class="r">${fmt.money(d.totals.cash)}</td><td class="r">${fmt.money(d.totals.transfer)}</td>${other && html`<td class="r">${fmt.money(d.totals.other)}</td>`}<td class="r">${ng ? (d.totals.lineTx ? `${fmt.num(d.totals.extraTx)}/${fmt.num(d.totals.lineTx)}` : '–') : fmt.num(d.totals.checks)}</td><td class="r">${ng ? (d.totals.lineTx ? fmt.money(d.totals.extraValue) : '–') : fmt.num(d.totals.mismatches)}</td></tr></tfoot></table></div>
+        <div class="hint">${ng ? EXTRA_HINT : `Tỷ lệ chênh lệch = số lần chênh lệch / số giao dịch trong kỳ: ${fmt.pct(d.totals.mismatchRate)}.`}${other ? ' "Khác" là tiền thu bằng thẻ, ví điện tử… do Dsmart POS ghi nhận.' : ''}</div></div>` }]}/>`;
     }}<//></div>`;
 }
 
@@ -939,24 +943,35 @@ export function Users({ me, stores, onMe }) {
 // ============================== Nhật ký ==============================
 export function Audit({ me, stores }) {
   const chain = me.role === 'chain_admin';
-  const [sid, setSid] = useState('');
-  const [kind, setKind] = useState('');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q);
-  const st = useAsync(() => api.get(`/audit?limit=200${chain && sid ? `&storeId=${sid}` : ''}`), [sid]);
-  const rows = useMemo(() => {
-    const evs = st.data?.events || [];
-    const n = dq.trim().toLowerCase();
-    return evs.filter((e) => (!kind || e.actorType === kind) && (!n || `${actionLabel(e.action)} ${e.action} ${e.actorId || ''} ${e.entityId || ''}`.toLowerCase().includes(n)));
-  }, [st.data, kind, dq]);
-  return html`<div class="stack-lg"><${PageHead} title="Nhật ký" sub="Các thao tác gần đây, mới nhất ở trên cùng">
-      <button class="btn sm line" onClick=${st.reload} disabled=${st.loading}><${Icon} name="refresh" size=${18}/>Làm mới</button><//>
+  const [f, setF] = useState({ sid: '', kind: '', action: '', from: '', to: '', q: '' });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const dq = useDebounced(f.q).trim();
+  const [more, setMore] = useState({ rows: [], next: null }); // các trang xem thêm
+  const [busy, run] = useBusy();
+  const url = (before) => {
+    const n = dq.toLowerCase();
+    const p = { limit: 100, storeId: chain ? f.sid : '', kind: f.kind, action: f.action, from: f.from, to: f.to, q: dq, actions: n ? ACTIONS.filter((a) => actionLabel(a).toLowerCase().includes(n)).join(',') : '', before };
+    return `/audit?${new URLSearchParams(Object.entries(p).filter(([, v]) => v))}`;
+  };
+  const key = [f.sid, f.kind, f.action, f.from, f.to, dq].join('|');
+  const live = useRef(key); live.current = key;
+  const st = useAsync(async () => { const r = await api.get(url()); if (live.current === key) setMore({ rows: [], next: r.next }); return r; }, [key]);
+  const rows = [...(st.data?.events || []), ...more.rows];
+  const older = () => run(async () => { const r = await api.get(url(more.next)); if (live.current === key) setMore((m) => ({ rows: [...m.rows, ...r.events], next: r.next })); });
+  const filtered = Object.values(f).some(Boolean);
+  return html`<div class="stack-lg"><${PageHead} title="Nhật ký" sub="Lọc trên toàn bộ nhật ký còn lưu, mới nhất ở trên cùng">
+      <button class="btn sm line" onClick=${st.reload} disabled=${st.loading || busy}><${Icon} name="refresh" size=${18}/>Làm mới</button><//>
     <div class="card tight"><div class="toolbar">
-      ${chain && html`<div class="field"><label for="a-store">Chi nhánh</label><select id="a-store" class="input" value=${sid} onChange=${(e) => setSid(e.target.value)}><option value="">Toàn chuỗi</option>${stores.map((s) => html`<option value=${s.id} key=${s.id}>${s.name}</option>`)}</select></div>`}
-      <div class="field"><label for="a-kind">Người thực hiện</label><select id="a-kind" class="input" value=${kind} onChange=${(e) => setKind(e.target.value)}><option value="">Tất cả</option>${Object.entries(ACTOR_VI).map(([k, v]) => html`<option value=${k} key=${k}>${v}</option>`)}</select></div>
-      <div class="field grow"><label for="a-q">Tìm</label><input id="a-q" class="input" placeholder="Hành động, mã nhân viên, mã giao dịch" value=${q} onInput=${(e) => setQ(e.target.value)}/></div></div></div>
+      ${chain && html`<div class="field"><label for="a-store">Chi nhánh</label><select id="a-store" class="input" value=${f.sid} onChange=${set('sid')}><option value="">Toàn chuỗi</option>${stores.map((s) => html`<option value=${s.id} key=${s.id}>${s.name}</option>`)}</select></div>`}
+      <div class="field"><label for="a-kind">Người thực hiện</label><select id="a-kind" class="input" value=${f.kind} onChange=${set('kind')}><option value="">Tất cả</option>${Object.entries(ACTOR_VI).map(([k, v]) => html`<option value=${k} key=${k}>${v}</option>`)}</select></div>
+      <div class="field"><label for="a-act">Hành động</label><select id="a-act" class="input" style="max-width:300px" value=${f.action} onChange=${set('action')}><option value="">Tất cả</option>${ACTIONS.map((a) => [a, actionLabel(a)]).sort((x, y) => x[1].localeCompare(y[1], 'vi')).map(([a, l]) => html`<option value=${a} key=${a}>${l}</option>`)}</select></div>
+      <div class="field"><label for="a-from">Từ ngày</label><input id="a-from" class="input" type="date" value=${f.from} max=${f.to || todayStr()} onChange=${set('from')}/></div>
+      <div class="field"><label for="a-to">Đến ngày</label><input id="a-to" class="input" type="date" value=${f.to} min=${f.from} max=${todayStr()} onChange=${set('to')}/></div>
+      <div class="field grow"><label for="a-q">Tìm</label><input id="a-q" class="input" placeholder="Hành động, mã nhân viên, mã giao dịch" value=${f.q} onInput=${set('q')}/></div>
+      ${filtered && html`<button class="btn sm line" onClick=${() => setF({ sid: '', kind: '', action: '', from: '', to: '', q: '' })}>Bỏ lọc</button>`}</div></div>
     <${Async} state=${st}>${() => rows.length === 0 ? html`<${Empty} icon="doc" title="Không có sự kiện phù hợp" text="Thử đổi bộ lọc."/>` : html`
       <div class="card"><div class="tblwrap"><table class="tbl"><thead><tr><th>Thời gian</th><th>Hành động</th><th>Người thực hiện</th><th>Chi nhánh</th><th>Chi tiết</th></tr></thead>
         <tbody>${rows.map((e) => html`<tr class="fold" key=${e.id}><td>${fmt.dateTime(e.ts)}<${Fold} name=${fmt.dateTime(e.ts)} sum=${html`<b>${actionLabel(e.action)}</b><span>${ACTOR_VI[e.actorType] || e.actorType}${e.actorId ? ` · ${e.actorId}` : ''}</span>`}/></td><td><b>${actionLabel(e.action)}</b>${actionLabel(e.action) === e.action ? '' : html`<div class="sub">${e.action}</div>`}</td>
-          <td>${ACTOR_VI[e.actorType] || e.actorType}${e.actorId ? ` · ${e.actorId}` : ''}</td><td>${e.storeId || '–'}</td><td class="wrap">${e.entityId ? html`<span class="sub">${e.entity} ${e.entityId}</span> ` : ''}${auditDetail(e)}</td></tr>`)}</tbody></table></div></div>`}<//></div>`;
+          <td>${ACTOR_VI[e.actorType] || e.actorType}${e.actorId ? ` · ${e.actorId}` : ''}</td><td>${e.storeId || '–'}</td><td class="wrap">${e.entityId ? html`<span class="sub">${e.entity} ${e.entityId}</span> ` : ''}${auditDetail(e)}</td></tr>`)}</tbody></table></div>
+        <div class="row wrap" style="margin-top:10px"><span class="small muted">Đang hiện ${fmt.num(rows.length)} dòng${more.next ? '' : ', đã hết'}</span>${more.next && html`<button class="btn sm line end" id="audit-more" disabled=${busy || st.loading} onClick=${older}>${busy ? html`<${Spinner} sm/>` : 'Xem thêm'}</button>`}</div></div>`}<//></div>`;
 }

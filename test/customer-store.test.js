@@ -169,3 +169,25 @@ test('mất mạng: bấm cộng rồi quét thêm cùng mặt hàng, mã cũ đ
   net.up = false; await S.setQty(S.getState().session.items[0].id, 3); await S.scan(bc('SUA01')); net.up = true;
   await S.flush(); assert.deepEqual(items(), [['SUA01', 3]]);
 });
+
+test('mất mạng: quét thêm mặt hàng đã có rồi bấm "+" ở dòng đó thì đủ cả hai', async () => {
+  net.up = true; await S.openSession({ fresh: true }); S.setBasket(null);
+  await S.scan(bc('SUA01'));
+  net.up = false; await S.scan(bc('SUA01'));
+  const line = () => { const v = S.cartView(S.getState()); return [v.items[0]?.qty ?? 0, v.pendingCount]; };
+  const press = async (d) => { const it = S.cartView(S.getState()).items[0]; await S.setQty(it.id, it.qty + d); };
+  assert.deepEqual(line(), [1, 1]);
+  await press(1); assert.deepEqual(line(), [2, 1]);
+  await press(1); await press(-1); assert.deepEqual(line(), [2, 1]);
+  await S.scan(bc('SUA01')); await press(1); assert.deepEqual(line(), [3, 2]);
+  assert.deepEqual(S.basketItems(S.getState()).map((i) => i.qty), [5]);
+  net.up = true; await S.flush(); assert.deepEqual(items(), [['SUA01', 5]]);
+});
+
+test('bấm "+" sau khi quét lúc mất mạng, mã cũ được thu: giỏ mới chỉ còn phần chưa trả, không cộng hai lần', async () => {
+  const b = await reopened();
+  net.up = false; await S.scan(bc('SUA01')); const it = S.cartView(S.getState()).items[0]; await S.setQty(it.id, it.qty + 1); // muốn 3, đã trả 1
+  net.up = true; await paid(b.ref, b.total, 'C71');
+  await S.flush(); await S.refreshSession(); await S.flush();
+  assert.deepEqual(items(), [['SUA01', 2]]);
+});
