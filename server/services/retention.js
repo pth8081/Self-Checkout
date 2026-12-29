@@ -4,29 +4,33 @@
 //   bị xóa sau `piiMonths` tháng kể từ lúc thanh toán (hoặc tạo đơn nếu chưa thanh toán). Đơn, số tiền, các dòng hàng, bill
 //   và hoàn trả vẫn giữ nguyên nên doanh thu và đối soát không đổi.
 // - Dữ liệu kỹ thuật (nhật ký quét, hàng chờ đồng bộ, chi tiết giỏ, lần quét ở cổng) xóa sau `logDays` ngày.
-// - Nhật ký thao tác xóa sau `auditMonths` tháng. 0 nghĩa là giữ mãi.
+// - Nhật ký thao tác xóa sau `auditMonths` tháng, không dưới AUDIT_MIN_MONTHS. 0 nghĩa là giữ mãi.
 import { getSetting, setSetting } from '../db.js';
 import { audit } from './audit.js';
 import { nowIso } from '../util.js';
 
 export const RETENTION_KEY = 'retention';
 export const RETENTION_DEFAULTS = { piiMonths: 12, logDays: 90, auditMonths: 24 };
+export const AUDIT_MIN_MONTHS = 24;
 const FINAL = `('paid','cancelled','voided','handed_off')`; // handed_off: khách bấm xong nhưng Dsmart không báo thanh toán, vẫn phải hết hạn giữ dữ liệu
 
 export function retentionConfig(db) {
   const s = getSetting(db, RETENTION_KEY, {});
   const pick = (k) => (Number.isInteger(s[k]) && s[k] >= 0 ? s[k] : RETENTION_DEFAULTS[k]);
-  return { piiMonths: pick('piiMonths'), logDays: pick('logDays'), auditMonths: pick('auditMonths') };
+  const auditMonths = pick('auditMonths');
+  // Giá trị nhỏ hơn mức tối thiểu đã lưu từ bản trước: áp dụng mức tối thiểu
+  return { piiMonths: pick('piiMonths'), logDays: pick('logDays'), auditMonths: auditMonths === 0 ? 0 : Math.max(AUDIT_MIN_MONTHS, auditMonths) };
 }
 
 export function validateRetention(b) {
   const out = {};
-  const lim = { piiMonths: [1, 120], logDays: [7, 3650], auditMonths: [6, 120] };
+  const lim = { piiMonths: [1, 120], logDays: [7, 3650], auditMonths: [AUDIT_MIN_MONTHS, 120] };
+  const label = { piiMonths: 'Thông tin cá nhân (tháng)', logDays: 'Nhật ký kỹ thuật (ngày)', auditMonths: 'Nhật ký thao tác (tháng)' };
   for (const [k, [lo, hi]] of Object.entries(lim)) {
     if (b?.[k] === undefined || b[k] === null || b[k] === '') continue;
     const v = Number(b[k]);
     if (v === 0) { out[k] = 0; continue; } // 0 = giữ mãi
-    if (!Number.isInteger(v) || v < lo || v > hi) return { error: `${k} phải từ ${lo} đến ${hi}, hoặc 0 để giữ mãi` };
+    if (!Number.isInteger(v) || v < lo || v > hi) return { error: `${label[k]} phải từ ${lo} đến ${hi}, hoặc 0 để giữ mãi` };
     out[k] = v;
   }
   return { value: out };

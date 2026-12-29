@@ -205,6 +205,7 @@ Script này: sao lưu CSDL (SQLite), `git pull --ff-only`, `npm ci --omit=dev` (
 - **Từ bản 6.8** trang thanh toán của khách hỏi Hài lòng / Chưa hài lòng và nhóm tuổi, trang quản trị có thêm mục "Đánh giá khách hàng"; bỏ phần chấm 1 đến 5 sao. Bảng giao dịch có thêm bốn cột, được thêm tự động khi khởi động; tài khoản SQL Server cần giữ quyền `db_ddladmin`. Không có thư viện mới hay biến `.env` mới, không đổi API với Dsmart POS.
 - **Từ bản 7.0** trang Đơn Dsmart POS có tab "Cần xử lý" (báo thanh toán bị từ chối, có thể thu hai lần, thu thấp bất thường, đã quét ở quầy mà chưa báo thanh toán). CSDL có thêm bảng `pos_rejects`, ba cột ở bảng giao dịch và một cột ở bảng phiên mua sắm, được thêm tự động khi khởi động; tài khoản SQL Server cần giữ quyền `db_ddladmin`. Không có thư viện mới hay biến `.env` mới, không đổi API với Dsmart POS.
 - **Từ bản 7.1** không thêm bảng, cột, thư viện hay biến `.env`, và không đổi API với Dsmart POS. Bật chi nhánh dùng giỏ QR phải có khóa API của Dsmart POS còn dùng được; chi nhánh đang bật vẫn chạy như cũ, nếu thiếu khóa thì trang Tổng quan cảnh báo. Đổi Mã điểm, bật hoặc tắt chi nhánh và đổi thời hạn giữ dữ liệu phải nhập lại mật khẩu.
+- **Từ bản 7.3** thu ngân vừa quét mã giỏ thì khách không sửa được giỏ trong 5 phút, sau đó tự mở lại. Nhật ký thao tác giữ tối thiểu 24 tháng: nếu trước đây đặt thấp hơn thì tự áp dụng 24. Bảng giao dịch có thêm một cột, được thêm tự động khi khởi động; tài khoản SQL Server cần giữ quyền `db_ddladmin`. Không có thư viện mới hay biến `.env` mới, không đổi API với Dsmart POS.
 - **Cấu trúc CSDL:** khi khởi động, ứng dụng tự tạo bảng còn thiếu và tự **thêm cột mới** vào bảng đang có (không xóa hay đổi dữ liệu cũ). Vẫn luôn sao lưu trước khi cập nhật (script đã làm).
 - **Quay lại bản cũ** (muốn cập nhật tiếp về sau thì chạy `git checkout -- public/a/sw.js public/c/sw.js public/s/sw.js` rồi `git checkout main` trước): `git checkout <bản-cũ>`, `npm ci --omit=dev`, `npm run build:sw`, `pm2 restart brg-self-checkout`. Nếu bản mới đã đổi cấu trúc CSDL thì khôi phục thêm bản sao lưu (mục 6).
 
@@ -239,7 +240,7 @@ Dữ liệu phát sinh giữa bản sao lưu và lúc hỏng sẽ mất (tối �
 |--------------|----------|------------------------|
 | Thông tin cá nhân của khách: email nhận bill, thông tin xuất hóa đơn công ty (mã số thuế, tên, địa chỉ), email đã xác minh của thiết bị, mã thiết bị gắn với đơn | 12 tháng kể từ lúc thanh toán | Xóa trắng các trường này. **Đơn, số tiền, dòng hàng, bill, hoàn trả giữ nguyên** nên doanh thu và đối soát không đổi |
 | Nhật ký kỹ thuật: nhật ký quét, chi tiết giỏ đã kết thúc, hàng chờ đồng bộ, lần quét ở cổng | 90 ngày | Xóa |
-| Nhật ký thao tác (ai làm gì, lúc nào) | 24 tháng | Xóa |
+| Nhật ký thao tác (ai làm gì, lúc nào) | 24 tháng (tối thiểu) | Xóa |
 
 Nhập `0` cho mục nào thì giữ mãi mục đó. Lưu ý: khách chỉ xem lại được lịch sử bill trong thời hạn giữ thông tin cá nhân, vì liên kết giữa khách và đơn bị xóa sau đó. **Bản sao lưu** chứa dữ liệu trước khi xóa, nên `BACKUP_KEEP` cần đủ ngắn để bản sao lưu cũ cũng bị loại theo thời hạn đã chọn.
 

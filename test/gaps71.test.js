@@ -88,12 +88,12 @@ test('Mã điểm, bật tắt chi nhánh, thời hạn giữ dữ liệu: nhậ
   setSetting(db, 'security', { requireReauth: true });
   const put = (url, payload, pw) => app.inject({ method: 'PUT', url: `/api/a${url}`, payload, headers: { authorization: `Bearer ${admin}`, ...(pw ? { 'x-reauth': pw } : {}) } }).then((r) => JSON.parse(r.body));
   const last = () => JSON.parse(db.prepare('SELECT data FROM audit_events ORDER BY id DESC LIMIT 1').get().data);
-  for (const [u, b] of [['/stores/Q7', { posCode: 'SP-2' }], ['/stores/Q7', { enabled: false }], ['/integrations/retention', { auditMonths: 6 }]]) assert.equal((await put(u, b)).error, 'REAUTH_REQUIRED');
+  for (const [u, b] of [['/stores/Q7', { posCode: 'SP-2' }], ['/stores/Q7', { enabled: false }], ['/integrations/retention', { auditMonths: 36 }]]) assert.equal((await put(u, b)).error, 'REAUTH_REQUIRED');
   assert.equal((await put('/stores/Q7', { address: 'Số 1', posCode: 'SP-Q7', enabled: true })).error, undefined); // không đổi Mã điểm, trạng thái: không hỏi
   await put('/stores/Q7', { posCode: 'SP-2' }, 'Admin@123');
   assert.deepEqual(last(), { posCode: 'SP-2', before: { posCode: 'SP-Q7' } });
-  await put('/integrations/retention', { auditMonths: 6 }, 'Admin@123');
-  assert.equal(last().before.auditMonths, 24); assert.equal(last().after.auditMonths, 6);
+  await put('/integrations/retention', { auditMonths: 36 }, 'Admin@123');
+  assert.equal(last().before.auditMonths, 24); assert.equal(last().after.auditMonths, 36);
   await put('/stores/Q7/config', { randomCheckRate: 0.5 });
   assert.equal(typeof last().before.randomCheckRate, 'number'); assert.equal(last().randomCheckRate, 0.5);
   // nhập từ file cũng đổi được Mã điểm: cùng quy tắc

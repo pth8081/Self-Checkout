@@ -48,7 +48,7 @@ g --> h
 Trang **Đơn Dsmart POS** (mỗi chi nhánh) hiện từng đơn và trạng thái. Chú ý:
 
 - **Lệch tiền:** số Dsmart POS khác tạm tính của BRG. Thường do khuyến mãi theo hóa đơn hoặc làm tròn; lệch lớn hoặc lặp lại thì báo nhà cung cấp Dsmart POS.
-- **Giỏ QR:** BRG ghi lại lúc thu ngân quét giỏ lần đầu. Quá 10 phút mà chưa có báo thanh toán thì giỏ hiện ở tab **Cần xử lý**. Không cần **Nhả giỏ**: khách chưa trả tiền thì bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới.
+- **Giỏ QR:** BRG ghi lại lúc thu ngân quét giỏ lần đầu. Quá 10 phút mà chưa có báo thanh toán thì giỏ hiện ở tab **Cần xử lý**. Không cần **Nhả giỏ**: sau khi thu ngân quét mã, khách không sửa được giỏ trong **5 phút** rồi tự mở lại; khi đó khách chưa trả tiền thì bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới.
 - **Tab Cần xử lý:** báo thanh toán bị từ chối, có thể thu hai lần, thu thấp bất thường, đã quét ở quầy mà chưa báo thanh toán. Xem cách xử lý ở "Quản lý, đối soát và hủy giao dịch".
 - **Chờ lâu** (chỉ ở luồng Dsmart POS nhận giỏ qua API): Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo kết quả. Hỏi thu ngân; nếu Dsmart POS sập thì bấm **Nhả giỏ** (ghi lý do) để khách không bị kẹt.
 - **Đã hủy sau khi khách ra:** xác minh với Dsmart POS.
@@ -64,7 +64,7 @@ Trang **Đơn Dsmart POS** (mỗi chi nhánh) hiện từng đơn và trạng th
 
 | Tình huống | Việc cần làm |
 |-----------|--------------|
-| Giỏ QR: đã quét mã nhưng Dsmart POS gặp sự cố, khách **chưa trả tiền** | Khách bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới |
+| Giỏ QR: đã quét mã nhưng Dsmart POS gặp sự cố, khách **chưa trả tiền** | Thử quét lại mã đang có. Nếu vẫn không được, khách chờ khoảng **5 phút** kể từ lần quét gần nhất, bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới |
 | Giỏ QR: khách **đã trả tiền** nhưng BRG chưa nhận báo thanh toán | Không thu lại, không lấy mã mới. Dsmart POS báo lại sau, BRG vẫn ghi nhận kể cả khi mã đã hết hạn |
 | Luồng nhận giỏ qua API: Dsmart POS nhận giỏ, không báo kết quả, khách chờ | Quản lý **Nhả giỏ** ở Đơn Dsmart POS (ghi lý do) |
 | Dsmart POS ngừng hoạt động lâu | Chuyển chi nhánh về **Tự thu trong BRG** (Chi nhánh và tính năng). Cần hết giỏ chờ thu: xử lý hoặc nhả các giỏ còn lại trước. Thu ngân dùng app nhân viên của BRG như quy trình thủ công. Khi Dsmart POS ổn, chuyển lại |

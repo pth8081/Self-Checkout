@@ -82,7 +82,7 @@ export default async function customerRoutes(app) {
     const storeId = String(req.body?.storeId || '').toUpperCase();
     if (req.body?.fresh) {
       const old = db.prepare(`SELECT * FROM scan_sessions WHERE device_id = ? AND store_id = ? AND status IN ('active','locked') ORDER BY started_at DESC`).all(req.deviceId, storeId);
-      for (const o of old) { try { abandonSession(ctx, o); } catch { /* đã kết thúc */ } }
+      for (const o of old) { try { abandonSession(ctx, o); } catch (e) { if (e.code === 'SCANNED') throw e; /* còn lại: đã kết thúc */ } }
     }
     return createOrResumeSession(ctx, storeId, req.deviceId);
   });

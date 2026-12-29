@@ -16,8 +16,8 @@ export function Help({ onClose }) {
 function ScanSheet({ result, onClose, onManual, onHelp }) {
   if (result.kind === 'pending') {
     return html`<div class="overlay" style="background:transparent;pointer-events:none"><div class="sheet" style="pointer-events:auto">
-      <${Pill} tone="warn"><${Icon} name="wifioff" size=${14}/>Đã lưu trên máy<//>
-      <p>Mã <b class="num">${result.barcode}</b> sẽ được thêm vào giỏ và cập nhật giá khi có mạng.</p>
+      <${Pill} tone="warn"><${Icon} name=${result.held ? 'lock' : 'wifioff'} size=${14}/>Đã lưu trên máy<//>
+      <p>Mã <b class="num">${result.barcode}</b> ${result.held ? 'sẽ được thêm vào giỏ khi thu ngân tính tiền xong mã vừa quét, hoặc sau khoảng 5 phút.' : 'sẽ được thêm vào giỏ và cập nhật giá khi có mạng.'}</p>
       <button class="btn primary" onClick=${onClose}>Quét mặt hàng tiếp theo</button></div></div>`;
   }
   if (result.kind === 'error') {
@@ -55,7 +55,7 @@ export function Scan({ s, store, onBlocked }) {
     busy.current = true; clearTimeout(timer.current);
     try {
       const r = await scan(text);
-      if (r.pending) { setStatus('ok'); setSheet({ kind: 'pending', barcode: text }); }
+      if (r.pending) { setStatus('ok'); setSheet({ kind: 'pending', barcode: text, held: r.held }); }
       else if (r.ok) { setStatus('ok'); setSheet({ kind: 'ok', item: r.item }); }
       else { setStatus('err'); setSheet({ kind: 'error', ...r, barcode: r.barcode || text }); }
     } catch (e) { setStatus('err'); setSheet({ kind: 'error', code: 'ERR', message: e.message, barcode: text }); }
@@ -114,7 +114,7 @@ export function Manual({ s, store }) {
     setBusy(true);
     try {
       const r = await scan(code);
-      if (r.pending) { toast('Đã lưu trên máy, sẽ cập nhật khi có mạng', 'ok'); setCode(''); }
+      if (r.pending) { toast(r.held ? 'Đã lưu trên máy, sẽ thêm vào giỏ khi thu ngân tính tiền xong' : 'Đã lưu trên máy, sẽ cập nhật khi có mạng', 'ok'); setCode(''); }
       else if (r.ok) { toast(`Đã thêm ${r.item.name}`, 'ok'); setCode(''); }
       else toast(r.message || 'Không thêm được sản phẩm', 'err');
     } finally { setBusy(false); }
