@@ -132,3 +132,13 @@ test('đối soát: chuyển khoản do Dsmart POS báo không tính là số li
   assert.equal((await a('GET', '/reconcile?storeId=all')).body.stores.find((x) => x.storeId === 'Q7').own, 0);
   await app.close();
 });
+
+test('báo thanh toán: amountMatches đúng ngay lần đầu và khi báo lại', async () => {
+  const { app, key, lock } = await setup();
+  const send = async (t, amount) => (await call(app, 'POST', `/api/pos/v1/baskets/${t.code}/paid`, { token: key.key, body: { pointCode: 'SP-Q7', posOrderRef: `M-${t.code}`, amount, method: 'cash' } })).body;
+  const same = await lock();
+  for (const dup of [false, true]) { const r = await send(same, same.total); assert.equal(r.duplicate, dup); assert.equal(r.amountMatches, true); }
+  const less = await lock();
+  for (const dup of [false, true]) { const r = await send(less, less.total - 1000); assert.equal(r.duplicate, dup); assert.equal(r.amountMatches, false); }
+  await app.close();
+});
