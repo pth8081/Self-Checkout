@@ -6,7 +6,7 @@
 import { getSetting, setSetting } from '../db.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
-import { nowIso, bad, notFound, conflict, forbidden, money } from '../util.js';
+import { nowIso, localDate, bad, notFound, conflict, forbidden, money } from '../util.js';
 import { audit } from './audit.js';
 import { limitsFor } from './limits.js';
 import { getStoreConfig, txView, markExited, settleLateSession } from './core.js';
@@ -236,15 +236,18 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
   const cashier = body.cashier ? String(body.cashier).slice(0, 40) : tx.pos_cashier;
   const ts = nowIso();
   const differs = amount !== tx.total;
+  // Doanh thu và bill tính vào ngày thu ngân quét mã. Báo thanh toán đến muộn sang ngày khác (mất mạng, gửi tay) thì lùi về giờ quét gần nhất.
+  const scanned = tx.pos_seen_at || tx.pos_fetched_at || tx.pos_claimed_at;
+  const billedAt = scanned && localDate(scanned) < localDate(ts) ? scanned : null;
   db.transaction(() => {
     const exp = new Date(Date.now() + limitsFor(db, tx.store_id).receiptMinutes * 60000).toISOString();
     for (const pm of pays) {
       db.prepare(`INSERT INTO payments(transaction_id,store_id,kind,method,amount,collected_by,collected_at,provider,provider_ref,confirmations)
-        VALUES(?,?,'main',?,?,?,?,'pos',?,?)`).run(tx.id, tx.store_id, pm.method, pm.amount, `Dsmart POS:${cashier || scope.name}`, ts, ref,
+        VALUES(?,?,'main',?,?,?,?,'pos',?,?)`).run(tx.id, tx.store_id, pm.method, pm.amount, `Dsmart POS:${cashier || scope.name}`, billedAt || ts, ref,
         JSON.stringify({ paidAt: body.paidAt || null, terminal: body.terminal || tx.pos_terminal || null, note: body.note || null }));
     }
     db.prepare(`UPDATE transactions SET status='paid', method=?, paid_at=?, receipt_expires_at=?, extra_due=0, pos_status='paid', pos_amount=?,
-      pos_invoice_no=?, pos_cashier=?, pos_bill_json=?, extra_qty=?, extra_value=?, less_qty=?, pos_acks=NULL WHERE id=?`).run(txMethod, ts, exp, amount, invoiceNo, cashier || null, lines ? JSON.stringify(lines) : null, xtra.extraQty, xtra.extraValue, xtra.lessQty, tx.id);
+      pos_invoice_no=?, pos_cashier=?, pos_bill_json=?, extra_qty=?, extra_value=?, less_qty=?, pos_acks=NULL, bill_at=? WHERE id=?`).run(txMethod, ts, exp, amount, invoiceNo, cashier || null, lines ? JSON.stringify(lines) : null, xtra.extraQty, xtra.extraValue, xtra.lessQty, billedAt, tx.id);
     if (!links.transactionUrl) { const t = posLinkConfig(db).transactionUrlTemplate; if (t) links.transactionUrl = t.replace('{posOrderRef}', encodeURIComponent(ref)); } // BRG tự dựng link giao dịch từ mã đơn
     saveLinks(db, tx.id, links);
     if (!late) db.prepare(`UPDATE scan_sessions SET status='paid', ended_at=? WHERE id=?`).run(ts, tx.session_id);
@@ -256,7 +259,7 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
         .run(tx.id, buyer.taxCode ? 'company' : 'retail', buyer.email || null, buyer.taxCode || null, buyer.companyName || null, buyer.address || null, invoiceNo, ts);
     }
     audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'payment.collected', entity: 'transaction', entityId: tx.id,
-      data: { source: 'pos', method: txMethod, payments: pays.length > 1 ? pays : undefined, amount, posOrderRef: ref, invoiceNo, cashier } });
+      data: { source: 'pos', method: txMethod, payments: pays.length > 1 ? pays : undefined, amount, posOrderRef: ref, invoiceNo, cashier, ...(billedAt ? { billAt: billedAt } : {}) } });
     if (differs) audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.amount_differs', entity: 'transaction', entityId: tx.id, data: { brgTotal: tx.total, posAmount: amount, suspicious: amount < tx.total * 0.5 || (amount > tx.total * 2 + 100000 && !JSON.parse(tx.items_json).some((i) => i.weighed)) /* tạm tính không gồm hàng cân */ } });
     if (tx.guard_skipped) {
       if (late && !late2.settled) db.prepare(`UPDATE transactions SET exit_status='exited', exited_at=?, exited_by='SYSTEM', exited_gate='Không có bảo vệ' WHERE id=?`).run(ts, tx.id);

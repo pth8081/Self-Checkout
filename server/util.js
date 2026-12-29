@@ -15,6 +15,8 @@ export function localDate(iso = nowIso()) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Ngày ghi nhận bill của một đơn (cột bill_at có thể NULL). */
+export const billAt = (tx) => tx.bill_at || tx.paid_at;
 /** Biểu thức SQLite đổi cột thời gian UTC sang ngày giờ Việt Nam. */
 export const sqlLocalDate = (col) => `date(${col}, '+${config.tzOffsetHours} hours')`;
 

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { config } from '../config.js';
-import { HttpError, bad, notFound, conflict, nowIso, localDate, randomCode, isEmail } from '../util.js';
+import { HttpError, bad, notFound, conflict, nowIso, localDate, billAt, randomCode, isEmail } from '../util.js';
 import {
   getStoreConfig, isWeighed, storeView, createOrResumeSession, sessionView, applyOps, lockSession, lockBasket, finishBasket, unlockSession, abandonSession, txView
 } from '../services/core.js';
@@ -198,10 +198,10 @@ export default async function customerRoutes(app) {
   app.get('/history', async (req) => {
     const ids = deviceIds(req.deviceId);
     const rows = db.prepare(`SELECT t.*, s.name store_name FROM transactions t JOIN stores s ON s.id = t.store_id
-      WHERE t.device_id IN (${ids.map(() => '?').join(',')}) AND t.status = 'paid' ORDER BY t.paid_at DESC LIMIT 100`).all(...ids);
+      WHERE t.device_id IN (${ids.map(() => '?').join(',')}) AND t.status = 'paid' ORDER BY COALESCE(t.bill_at, t.paid_at) DESC LIMIT 100`).all(...ids);
     return {
       linkedEmails: db.prepare('SELECT email FROM device_emails WHERE device_id = ?').all(req.deviceId).map((r) => r.email),
-      orders: rows.map((t) => ({ id: t.id, storeId: t.store_id, storeName: t.store_name, paidAt: t.paid_at, itemCount: t.item_count, total: t.total, posAmount: t.pos_amount, guardCheck: !t.guard_skipped, method: t.method, exitStatus: t.exit_status }))
+      orders: rows.map((t) => ({ id: t.id, storeId: t.store_id, storeName: t.store_name, paidAt: billAt(t), itemCount: t.item_count, total: t.total, posAmount: t.pos_amount, guardCheck: !t.guard_skipped, method: t.method, exitStatus: t.exit_status }))
     };
   });
   app.get('/history/:id', async (req) => {

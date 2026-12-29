@@ -138,8 +138,8 @@ Kết quả:
 - `items`: dựng đơn từ `sku` (SKU_ID) và `qty` (xem "Cấu trúc dữ liệu giỏ hàng" ngay dưới). Mặt hàng mà hệ thống giá chưa có giá thì `name` và `unitPrice` là `null`: Dsmart POS tự tra tên và tính giá theo mã vạch. `name` và `unitPrice` chỉ để hiển thị tham khảo, **Dsmart POS tự tính giá** theo hệ thống của mình. `total` là tạm tính của BRG Scan & Checkout, chỉ để đối chiếu, **không dùng làm số tiền thu**.
 - `status`: chỉ khi là `awaiting_counter` mới tạo đơn. `cancelled` (kèm `reason: "expired"` nếu mã quá hạn, mục 6.6) hoặc `paid` thì báo thu ngân và **không tạo đơn**.
 - Lỗi: `409 POINT_MISMATCH` (mã điểm khác cửa hàng của giỏ, **không trả hàng**), `400 POINT_REQUIRED` (thiếu `pointCode`).
-- **`404 BASKET_NOT_FOUND`**: máy chủ không có giỏ với mã này, hoặc giỏ thuộc chi nhánh mà khóa API không dùng cho (không lộ mã giỏ có thật). Điện thoại chỉ hiện mã QR **sau khi máy chủ đã nhận giỏ**, nên với mã đọc đúng thì không gặp lỗi này. Nếu gặp, thử lại sau 1 đến 2 giây một lần; vẫn không được thì báo thu ngân "Mã không hợp lệ, nhờ khách bấm Thanh toán lại".
-- Có thể gọi lại nhiều lần an toàn, lệnh này **không thay đổi dữ liệu**.
+- **`404 BASKET_NOT_FOUND`**: máy chủ không có giỏ với mã này, hoặc giỏ thuộc chi nhánh mà khóa API không dùng cho (không lộ mã giỏ có thật). Điện thoại chỉ hiện mã QR **sau khi máy chủ đã nhận giỏ**, nên với mã đọc đúng thì không gặp lỗi này. Nếu gặp, thu ngân quét lại; vẫn không được thì báo "Mã không hợp lệ, nhờ khách bấm Thanh toán lại".
+- Có thể gọi lại nhiều lần an toàn, lệnh này **không thay đổi nội dung giỏ**.
 
 ### Cấu trúc dữ liệu giỏ hàng
 
@@ -613,11 +613,13 @@ Dsmart POS gửi link cho BRG theo một trong hai cách: kèm trong lệnh `pai
 
 ## Phạm vi tích hợp với Dsmart POS: chỉ 2 lệnh (từ phiên bản 6.1)
 
-Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.3) coi chúng là phụ lục.
+Dsmart POS (Daisy) chốt chỉ dùng **hai API**: `GET /api/pos/v1/baskets/{mã giỏ}?pointCode=...` (lấy giỏ hàng) và `POST /api/pos/v1/baskets/{mã giỏ}/paid` (báo thanh toán thành công sau khi đã xử lý xong trên Dsmart POS). Các lệnh `update`, `invoice`, `cancelled`, `refund` và `health` vẫn hỗ trợ sẵn nhưng Dsmart POS **không dùng** vì không cần thiết và làm chậm thu ngân. Tài liệu `brg-api-dsmart-pos.docx` (bản 2.4) coi chúng là phụ lục.
 
 - **Lệnh báo thanh toán gọi ngầm** sau khi thu tiền: thu ngân không chờ kết quả. Lỗi thì Dsmart POS gửi lại ở nền (cùng nội dung); BRG vẫn nhận báo muộn hoặc gửi tay.
 - **`sku` là SKU_ID** trong cơ sở dữ liệu Dsmart POS (cùng mã `maHang` của API giá). `barcode` để đối chiếu; mặt hàng "chưa có giá" có `sku` là `null` thì Dsmart POS phải gửi lại `barcode` trong `lines`.
 - **Lệnh lấy giỏ tạm khóa sửa giỏ 5 phút** (từ bản 7.3): tính từ lần lấy giỏ gần nhất, để đơn ở quầy không khác giỏ trên điện thoại. Kết quả trả về cho Dsmart POS không đổi, lấy lại giỏ và báo `paid` lúc nào cũng được. Hết 5 phút mà chưa thanh toán thì khách bấm "Tiếp tục mua sắm" được. Quá 10 phút chưa có `paid` thì giỏ hiện ở tab "Cần xử lý" của trang Đơn Dsmart POS.
+- **Mỗi lần thu ngân quét là một lần gọi lệnh lấy giỏ.** Dsmart POS không tự động gọi lặp lại ở nền, vì mỗi lần gọi thành công tính lại 5 phút khóa sửa giỏ. Quét lỗi (mất mạng, hết thời gian chờ, `5xx`, `404`) thì thu ngân quét lại, không giới hạn số lần, cho đến khi lấy được giỏ.
+- **Ngày ghi nhận bill và doanh thu** (từ bản 7.4) là ngày thu ngân quét mã giỏ. Báo `paid` đến muộn sang ngày khác thì bill và doanh thu trên BRG vẫn tính vào ngày quét (lần lấy giỏ gần nhất); báo trong ngày thì dùng giờ BRG nhận báo. Dsmart POS không phải gửi thêm trường nào.
 - **Tiền là số nguyên đồng**, không nhận số lẻ (400 `BAD_AMOUNT`/`BAD_PAYMENTS`/`BAD_LINES`). Dsmart POS làm tròn theo hóa đơn thật; phần chênh hiện thành dòng "Điều chỉnh theo hóa đơn" trên bill.
 - **Link hóa đơn** (`invoiceUrl`, từ module m-invoice của Dsmart POS) chỉ gửi kèm lệnh `paid`; chưa có thì để trống, thanh toán vẫn thành công và khách không thấy nút "Xem hóa đơn điện tử".
 - **Trả hàng sau thanh toán:** không có lệnh `refund` thì BRG không biết; bill và doanh thu trên BRG giữ số lúc thanh toán (tham khảo), số đúng lấy từ Dsmart POS.

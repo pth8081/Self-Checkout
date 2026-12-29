@@ -2,7 +2,7 @@
 // Mọi hàm nhận ctx = { db, pos, invoicer, rng } để dễ kiểm thử.
 import { config } from '../config.js';
 import { nextCounter } from '../db.js';
-import { nowIso, uuid, bad, notFound, conflict, forbidden, money, normCode, localDate, isEmail } from '../util.js';
+import { nowIso, uuid, bad, notFound, conflict, forbidden, money, normCode, localDate, billAt, isEmail } from '../util.js';
 import { totals, itemCount, lineDiscount, promoLabel, isKgUnit } from './pricing.js';
 import { normalizeBarcode } from './barcode.js';
 import { priceConfig } from './price-api.js';
@@ -280,7 +280,7 @@ export function txView(ctx, tx, { staff = false } = {}) {
     id: tx.id, code: tx.cart_code, status: tx.status, method: tx.method, storeId: tx.store_id,
     subtotal: tx.subtotal, discount: tx.discount, total: tx.total, itemCount: tx.item_count,
     transferContent: tx.transfer_content, exitStatus: tx.exit_status, extraDue: tx.extra_due,
-    createdAt: tx.created_at, paidAt: tx.paid_at, exitedAt: tx.exited_at, cancelReason: tx.cancel_reason || null,
+    createdAt: tx.created_at, paidAt: billAt(tx), exitedAt: tx.exited_at, cancelReason: tx.cancel_reason || null,
     checkRequired: !!tx.check_required && !tx.check_done, checkDone: !!tx.check_done,
     ageRestricted: !!tx.age_restricted, hasFeedback: !!tx.fb_at, storeName: store.name,
     paymentSource: cfg.payment_source, guardCheck: !tx.guard_skipped,

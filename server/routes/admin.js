@@ -8,7 +8,7 @@ import { priceConfig, savePriceConfig, callPriceApi } from '../services/price-ap
 import { retentionConfig, validateRetention, runRetention, RETENTION_KEY, RETENTION_DEFAULTS } from '../services/retention.js';
 import { publicSettings, saveSettings, SECURE_MODES, TLS_MODES, explainMailError } from '../services/mailer.js';
 import { cartDiffOf } from '../services/bill.js';
-import { HttpError, bad, notFound, forbidden, conflict, nowIso, localDate, sqlLocalDate, money, normCode, unauthorized, isEmail } from '../util.js';
+import { HttpError, bad, notFound, forbidden, conflict, nowIso, localDate, billAt, sqlLocalDate, money, normCode, unauthorized, isEmail } from '../util.js';
 import { authenticate, sign, verify, hashSecret, verifySecret, checkLocked, recordFail, recordOk, isManager, cleanUsername, usernameTaken, securityPolicy, burnScrypt, checkTotp, sealTotp, revokeSessions } from '../auth.js';
 import { newCaptcha, checkCaptcha } from '../services/captcha.js';
 import { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication } from '../services/webauthn.js';
@@ -216,7 +216,7 @@ export default async function adminRoutes(app) {
       // Hàng thu ngân thêm ở quầy so với giỏ khách quét (khách lấy mà chưa quét) và khách bớt
       const x = db.prepare(`SELECT COUNT(CASE WHEN extra_qty > 0 THEN 1 END) extraTx, COALESCE(SUM(extra_qty),0) extraQty, COALESCE(SUM(extra_value),0) extraValue, COUNT(CASE WHEN less_qty > 0 THEN 1 END) lessTx,
         COUNT(CASE WHEN pos_bill_json IS NOT NULL THEN 1 END) lineTx
-        FROM transactions WHERE status = 'paid' AND ${sqlLocalDate('paid_at')} = ? ${w2}`).get(...a);
+        FROM transactions WHERE status = 'paid' AND ${sqlLocalDate('COALESCE(bill_at, paid_at)')} = ? ${w2}`).get(...a);
       return { ...p, checks: c.checks, mismatches: c.mismatches, extraTx: x.extraTx, extraQty: x.extraQty, extraValue: x.extraValue, lessTx: x.lessTx, lineTx: x.lineTx }; // lineTx: số đơn Dsmart POS có gửi danh sách hàng, chỉ các đơn này mới biết có hàng thêm hay không
     };
     /** Khóa API còn dùng được ở chi nhánh (khóa riêng của chi nhánh hoặc khóa toàn chuỗi). */
@@ -703,7 +703,7 @@ export default async function adminRoutes(app) {
       const first = sc.all ? "CASE WHEN pos_status = 'claimed' THEN 0 ELSE 1 END, " : '';
       const rows = db.prepare(`SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY ${first}created_at DESC LIMIT 200`).all(...args);
       return { orders: rows.map((t) => ({ transactionId: t.id, storeId: t.store_id, storeName: names[t.store_id], code: t.cart_code, posOrderRef: t.pos_order_ref, posStatus: t.pos_status, status: t.status, brgTotal: t.total, posAmount: t.pos_amount,
-        differs: amountDiffers(t), invoiceNo: t.pos_invoice_no, cashier: t.pos_cashier, terminal: t.pos_terminal, claimedAt: t.pos_claimed_at, paidAt: t.paid_at, exitStatus: t.exit_status })) };
+        differs: amountDiffers(t), invoiceNo: t.pos_invoice_no, cashier: t.pos_cashier, terminal: t.pos_terminal, claimedAt: t.pos_claimed_at, paidAt: billAt(t), exitStatus: t.exit_status })) };
     });
 
     // Việc cần xử lý: báo thanh toán bị từ chối, thu hai lần, thu thấp bất thường, đã quét ở quầy mà chưa báo thanh toán.
@@ -1035,7 +1035,7 @@ export default async function adminRoutes(app) {
           'cart.unlocked': ['info', 'Khách quay lại sửa giỏ hàng'],
           'cart.cancelled': ['warn', `Nhân viên hủy giỏ chờ thu${d.reason ? `: ${d.reason}` : ''}`],
           'payment.collected': ['ok', d.source === 'pos'
-            ? `${who} báo đã thanh toán ${d.amount?.toLocaleString('vi-VN')}₫ (${({ cash: 'tiền mặt', qr_transfer: 'chuyển khoản', card: 'thẻ', ewallet: 'ví điện tử' })[d.method] || 'cách khác'})${d.invoiceNo ? `, hóa đơn ${d.invoiceNo}` : ''}`
+            ? `${who} báo đã thanh toán ${d.amount?.toLocaleString('vi-VN')}₫ (${({ cash: 'tiền mặt', qr_transfer: 'chuyển khoản', card: 'thẻ', ewallet: 'ví điện tử' })[d.method] || 'cách khác'})${d.invoiceNo ? `, hóa đơn ${d.invoiceNo}` : ''}${d.billAt ? `. Báo muộn: bill và doanh thu tính vào ngày thu ngân quét mã (${localDate(d.billAt).split('-').reverse().join('/')})` : ''}`
             : `${who} thu ${d.method === 'cash' ? `tiền mặt${d.cashReceived ? `, khách đưa ${d.cashReceived.toLocaleString('vi-VN')}₫, thối ${d.change?.toLocaleString('vi-VN')}₫` : ''}` : 'chuyển khoản (đã đối chiếu)'}`],
           'payment.refunded': ['warn', `${who} hoàn trả ${d.amount?.toLocaleString('vi-VN')}₫${d.reason ? `: ${d.reason}` : ''}`],
           'pos.paid_after_cancel': ['warn', `Dsmart POS báo đã thu ${d.amount?.toLocaleString('vi-VN')}₫ theo mã cũ (mã đã hết hạn hoặc khách đã sửa giỏ)${d.left ? `. ${d.left} mặt hàng quét thêm được chuyển sang giỏ mới` : ''}`],
