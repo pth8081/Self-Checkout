@@ -31,6 +31,11 @@ export const cfgOf = (stores, id) => (id === ALL ? chainCfg(stores) : stores?.fi
 const chainCfg = (stores) => { const on = (stores || []).filter((s) => s.enabled); return { paymentSource: on.some((s) => isPos(s.config)) ? 'pos' : 'manual', guardCheck: on.some((s) => !noGuard(s.config)) }; };
 export const isPos = (cfg) => cfg?.paymentSource === 'pos' || cfg?.checkoutMode === 'basket'; // giỏ QR cũng là Dsmart POS thu tiền
 export const noGuard = (cfg) => cfg?.guardCheck === false || cfg?.checkoutMode === 'basket'; // giỏ QR cho Dsmart POS cũng không có bước cổng ra
+/** Chi nhánh (hoặc mọi chi nhánh đang bật khi xem Toàn chuỗi) đều dùng giỏ QR: các số liệu của quy trình cũ không còn ý nghĩa. */
+export const allBasket = (stores, id) => { const on = id === ALL ? (stores || []).filter((s) => s.enabled) : (stores || []).filter((s) => s.id === id); return on.length > 0 && on.every((s) => s.config?.checkoutMode === 'basket'); };
+/** Số đơn có hàng thêm ở quầy. Chỉ biết được ở các đơn mà Dsmart POS có gửi danh sách hàng. */
+export const extraText = (d) => (d.lineTx ? `${fmt.num(d.extraTx)}/${fmt.num(d.lineTx)} đơn` : 'Chưa có số liệu');
+export const EXTRA_HINT = 'Có hàng thêm ở quầy: chỉ tính trên các đơn mà Dsmart POS có gửi danh sách hàng khi báo thanh toán.';
 /** Người thu: khoản thu do Dsmart POS ghi có dạng "Dsmart POS:tên" -> "Dsmart POS (tên)". */
 export const payerLabel = (by) => (String(by || '').startsWith('Dsmart POS:') ? `Dsmart POS (${by.slice(4)})` : by);
 export const BIN_NOTE = 'Ví dụ 970436 (Vietcombank), 970415 (VietinBank), 970418 (BIDV)';
@@ -79,6 +84,24 @@ const ACTION_VI = {
   'store.config_updated': () => 'Đổi cấu hình chi nhánh',
   'store.created': () => 'Thêm chi nhánh',
   'store.updated': () => 'Cập nhật chi nhánh',
+  'stores.imported': () => 'Nhập danh sách chi nhánh từ file',
+  'pos_points.imported': () => 'Nhập danh sách mã điểm từ file',
+  'price_api.saved': () => 'Đổi cấu hình API giá bán',
+  'email.config_saved': () => 'Đổi cấu hình email',
+  'email.test_sent': () => 'Gửi email thử',
+  'email.test_failed': () => 'Gửi email thử lỗi',
+  'security.policy_changed': () => 'Đổi chính sách đăng nhập',
+  'user.passkey_added': () => 'Thêm vân tay hoặc khuôn mặt để đăng nhập',
+  'user.passkey_removed': () => 'Gỡ vân tay hoặc khuôn mặt để đăng nhập',
+  'basket.created': () => 'Khách tạo mã QR giỏ hàng',
+  'basket.finished': () => 'Khách kết thúc giỏ hàng',
+  'bill.emailed': () => 'Gửi bill qua email',
+  'bill.email_failed': () => 'Gửi bill qua email lỗi',
+  'invoice.company_requested': () => 'Khách yêu cầu hóa đơn công ty',
+  'invoice.email_set': () => 'Khách nhập email nhận hóa đơn',
+  'payment.refunded': () => 'Hoàn trả tiền cho khách',
+  'pos.links': () => 'Dsmart POS gửi link hóa đơn',
+  'pos.links_saved': () => 'Đổi cấu hình link của Dsmart POS',
   'transaction.voided': () => 'Hủy giao dịch',
   'user.created': () => 'Tạo tài khoản',
   'user.updated': () => 'Cập nhật tài khoản',
@@ -87,6 +110,7 @@ const ACTION_VI = {
   'user.totp_on': () => 'Bật xác thực 2 bước',
   'user.totp_off': () => 'Tắt xác thực 2 bước'
 };
+export const ACTIONS = Object.keys(ACTION_VI);
 export const actionLabel = (a) => (ACTION_VI[a] ? ACTION_VI[a]() : a);
 export const ACTOR_VI = { admin: 'Quản trị', staff: 'Nhân viên', customer: 'Khách', system: 'Hệ thống' };
 
@@ -94,6 +118,20 @@ export const ACTOR_VI = { admin: 'Quản trị', staff: 'Nhân viên', customer:
 export function auditDetail(ev) {
   const d = ev.data; if (!d || typeof d !== 'object') return '';
   const p = [];
+  if (ev.action === 'retention.config_saved' && d.after) {
+    const t = (v, u) => (v === 0 ? 'giữ mãi' : `${v} ${u}`);
+    for (const [k, l, u] of [['piiMonths', 'Thông tin cá nhân', 'tháng'], ['logDays', 'Nhật ký kỹ thuật', 'ngày'], ['auditMonths', 'Nhật ký thao tác', 'tháng']]) if (d.before?.[k] !== d.after[k]) p.push(`${l}: ${t(d.before?.[k], u)} → ${t(d.after[k], u)}`);
+    return p.join(' · ') || 'Không đổi';
+  }
+  if (ev.action.startsWith('store.') && d.before) {
+    const on = (v) => (v ? 'bật' : 'tắt'), txt = (v) => (v === '' || v == null ? '(trống)' : v);
+    const F = { name: ['Tên', txt], address: ['Địa chỉ', txt], enabled: ['Scan & Checkout', on], posCode: ['Mã điểm', txt], payCash: ['Tiền mặt', on], payQr: ['Chuyển khoản', on], guardCheck: ['Bảo vệ cổng ra', on],
+      paymentSource: ['Thu tiền', (v) => PAY_SOURCE[v] || v], checkoutMode: ['Giỏ QR cho Dsmart POS', (v) => on(v === 'basket')], randomCheckRate: ['Tỷ lệ kiểm tra', fmt.pct], rateFirstTime: ['Tỷ lệ khách lần đầu', fmt.pct],
+      rateHighValue: ['Tỷ lệ giỏ giá trị cao', fmt.pct], highValueThreshold: ['Ngưỡng giỏ giá trị cao', fmt.money], posStaleMinutes: ['Ngưỡng Dsmart POS', (v) => `${v} phút`] };
+    for (const [k, [l, f]] of Object.entries(F)) if (k in d.before && d.before[k] !== d[k]) p.push(`${l}: ${f(d.before[k])} → ${f(d[k])}`);
+    if (d.bank) p.push('Cập nhật thông tin ngân hàng');
+    return p.join(' · ') || 'Không đổi';
+  }
   if (d.reason) p.push(`Lý do: ${d.reason}`);
   if (d.note) p.push(`Ghi chú: ${d.note}`);
   if (d.method) p.push(fmt.method(d.method));

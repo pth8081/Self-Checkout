@@ -572,6 +572,11 @@ export const queue = (ctx, user) =>
   ctx.db.prepare(`SELECT * FROM transactions WHERE store_id = ? AND status = 'awaiting_counter' ORDER BY created_at`).all(user.store_id)
     .map((t) => ({ id: t.id, code: t.cart_code, total: t.total, itemCount: t.item_count, method: t.method, createdAt: t.created_at, checkRequired: !!t.check_required && !t.check_done }));
 
+/** Giỏ QR do Dsmart POS thu tiền: các chức năng thu ngân, bảo vệ của BRG không được chạm vào đơn. */
+function noBasket(db, tx) {
+  if (tx.method === 'basket' || getStoreConfig(db, tx.store_id).cfg.checkout_mode === 'basket') throw conflict('POS_MODE', 'Chi nhánh dùng giỏ QR: thu tiền và hủy đơn trên Dsmart POS. Cần nhả giỏ thì quản lý làm ở trang quản trị, mục Đơn Dsmart POS');
+}
+
 function ownTx(ctx, user, txId) {
   const tx = ctx.db.prepare('SELECT * FROM transactions WHERE id = ?').get(txId);
   if (!tx || (user.role !== 'chain_admin' && tx.store_id !== user.store_id)) throw notFound('CART_NOT_FOUND', 'Không tìm thấy giao dịch');
@@ -582,6 +587,7 @@ export async function collectPayment(ctx, user, txId, body) {
   const { db, invoicer } = ctx;
   if (!canCash(user)) throw forbidden('NOT_CASHIER', 'Tài khoản này không được thu tiền');
   const tx = ownTx(ctx, user, txId);
+  noBasket(db, tx);
   if (getStoreConfig(db, tx.store_id).cfg.payment_source === 'pos') throw conflict('POS_MODE', 'Chi nhánh thu tiền qua máy tính tiền (Dsmart POS). Thu tiền trên Dsmart POS, hệ thống tự xác nhận khi Dsmart POS báo thanh toán');
   const shift = activeShift(db, user.id);
   if (!shift) throw conflict('NO_SHIFT', 'Hãy bắt đầu ca trước khi thu tiền');
@@ -628,6 +634,7 @@ export function cancelCart(ctx, user, txId, reason) {
   const { db } = ctx;
   const tx = ownTx(ctx, user, txId);
   if (!canCash(user)) throw forbidden();
+  noBasket(db, tx);
   if (tx.status !== 'awaiting_counter') throw conflict('NOT_CANCELLABLE', 'Chỉ hủy được giỏ đang chờ thu tiền');
   db.transaction(() => {
     db.prepare(`UPDATE transactions SET status='cancelled' WHERE id=?`).run(tx.id);
@@ -672,7 +679,8 @@ const summary = (tx) => ({ id: tx.id, code: tx.cart_code, itemCount: tx.item_cou
 export function gateScan(ctx, user, raw, gate = 'Cổng 1') {
   const { db } = ctx;
   if (!canGate(user)) throw forbidden('NOT_GATE', 'Tài khoản này không được kiểm tra cổng ra');
-  if (!getStoreConfig(db, user.store_id).cfg.guard_check) throw conflict('GUARD_DISABLED', 'Chi nhánh này không dùng bước kiểm tra của bảo vệ ở cổng ra');
+  const { cfg } = getStoreConfig(db, user.store_id);
+  if (!cfg.guard_check || cfg.checkout_mode === 'basket') throw conflict('GUARD_DISABLED', 'Chi nhánh này không dùng bước kiểm tra của bảo vệ ở cổng ra');
   const text = String(raw || '').trim();
   const parsed = parseReceiptToken(text);
   const out = (outcome, extra = {}, tx = null) => {
@@ -707,6 +715,7 @@ export function recordCheck(ctx, user, body) {
   const { db } = ctx;
   if (!canGate(user) && !canCash(user)) throw forbidden();
   const tx = ownTx(ctx, user, body.transactionId);
+  noBasket(db, tx);
   if (!['paid', 'awaiting_counter'].includes(tx.status)) throw conflict('NOT_CHECKABLE', 'Giao dịch này không kiểm tra được');
   if (tx.check_done) throw conflict('ALREADY_CHECKED', 'Giao dịch này đã được kiểm tra');
   const place = body.place === 'counter' ? 'counter' : 'gate';

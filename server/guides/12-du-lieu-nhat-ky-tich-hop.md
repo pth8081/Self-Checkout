@@ -76,7 +76,7 @@ Chưa cấu hình email thì khách vẫn thanh toán và xem bill trong ứng d
 
 Mọi sự kiện quan trọng được ghi **không sửa xóa**: tạo và khóa giỏ, thu tiền, thu bổ sung, hóa đơn, quét ở cổng, kết quả kiểm tra, quyết định của quản lý, hủy giao dịch, thay đổi cấu hình, tài khoản, đăng nhập quản trị.
 
-- **Nhật ký** (web quản trị): xem sự kiện gần đây theo chi nhánh, tên hành động bằng tiếng Việt.
+- **Nhật ký** (web quản trị): lọc theo chi nhánh, người thực hiện, hành động, khoảng ngày, hoặc tìm theo mã nhân viên, mã giao dịch. Bộ lọc áp dụng cho toàn bộ nhật ký còn lưu; bấm **Xem thêm** để xem các dòng cũ hơn. Đổi cấu hình chi nhánh và thời hạn giữ dữ liệu có ghi cả giá trị trước và sau.
 - **Truy vết giao dịch:** dòng thời gian đầy đủ cho từng giao dịch (Giao dịch, chi tiết).
 - Nhật ký quét ở cổng ghi cả lần **bị từ chối**.
 

@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 7.1 (2026-12-29)
+
+- Xử lý 9 lỗ hổng mức trung bình: đếm giao dịch theo đơn, hàng thêm chỉ tính trên đơn có danh sách hàng, bắt buộc và cảnh báo khóa API, lọc toàn bộ nhật ký, nhập lại mật khẩu khi đổi Mã điểm hoặc thời hạn lưu, khóa chức năng cũ ở giỏ QR; sửa lỗi thiếu 1 đơn vị khi bấm + lúc mất mạng
+
 ## 7.0 (2026-12-29)
 
 - Chặn khách bị thu hai lần khi báo thanh toán muộn; lưu báo thanh toán bị từ chối; tab Cần xử lý ở Đơn Dsmart POS (thu thấp bất thường, thu hai lần, đã quét chưa báo thanh toán); đổi Mã điểm không làm hỏng giỏ đang chờ

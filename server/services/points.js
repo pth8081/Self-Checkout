@@ -90,5 +90,6 @@ export function applyPoints(db, parsed) {
       if (r.status === 'ok') { db.prepare('UPDATE stores SET pos_code = ? WHERE id = ?').run(r.code, r.storeId); assigned++; }
     }
   })();
-  return { rows, summary, assigned, saved };
+  const changed = rows.filter((r) => r.status === 'ok').map((r) => ({ id: r.storeId, before: r.current || '', posCode: r.code }));
+  return { rows, summary, assigned, saved, changed };
 }

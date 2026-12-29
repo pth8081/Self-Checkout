@@ -86,9 +86,11 @@ export function applyStores(db, parsed, audit, actorId) {
         created++;
       } else if (r.status === 'update') {
         const old = db.prepare('SELECT name, address, pos_code FROM stores WHERE id = ?').get(r.id);
-        db.prepare('UPDATE stores SET name = ?, address = ?, pos_code = ? WHERE id = ?')
-          .run(r.name || old.name, r.address === null || r.address === '' ? old.address : r.address, r.posCode || old.pos_code || '', r.id);
-        audit(db, { storeId: r.id, actorType: 'admin', actorId, action: 'store.updated', entity: 'store', entityId: r.id, data: { source: 'file' } });
+        const was = { name: old.name, address: old.address || '', posCode: old.pos_code || '' };
+        const now = { name: r.name || old.name, address: (r.address === null || r.address === '' ? old.address : r.address) || '', posCode: r.posCode || old.pos_code || '' };
+        db.prepare('UPDATE stores SET name = ?, address = ?, pos_code = ? WHERE id = ?').run(now.name, now.address, now.posCode, r.id);
+        const pick = (o) => Object.fromEntries(Object.keys(now).filter((k) => now[k] !== was[k]).map((k) => [k, o[k]]));
+        audit(db, { storeId: r.id, actorType: 'admin', actorId, action: 'store.updated', entity: 'store', entityId: r.id, data: { ...pick(now), before: pick(was), source: 'file' } });
         updated++;
       }
     }
