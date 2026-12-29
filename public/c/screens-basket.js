@@ -2,6 +2,7 @@
 // Mã QR được tạo và lưu ngay trên máy nên vẫn hiện khi mất mạng, tắt điện thoại hoặc tắt trình duyệt.
 import { html, useState, useEffect, Header, Icon, QR, Banner, Pill, Spinner, ErrorBox, Loading, Confirm, go, fmt, toast, useAsync } from '/shared/lib.js';
 import { Survey } from './survey.js';
+import { PaidNotice } from './screens-scan.js';
 import { setBasket, editBasket, finishBasket, syncBasket, refreshSession, loadBill, cachedBill, downloadBillPdf, setBillEmail, loadPublicBill, downloadPublicBillPdf, local, EMAIL_RE } from './store.js';
 
 /** Thông báo khác biệt giữa giỏ khách đã quét và đơn thu ngân tính ở quầy (thêm, bớt, đổi số lượng). */
@@ -49,13 +50,14 @@ export function Basket({ s, store }) {
   // Thu ngân hủy đơn trên Dsmart POS trước khi thu tiền: máy chủ trả giỏ về trạng thái đang quét. Báo khách và cho sửa giỏ.
   useEffect(() => {
     if (b?.synced && s.session?.status === 'active' && !tx) {
-      toast(s.session.releasedReason === 'expired' ? 'Mã QR đã hết hạn vì quá 30 phút chưa thanh toán. Giỏ của bạn vẫn còn, bấm Thanh toán để tạo mã mới' : 'Thu ngân đã hủy đơn. Bạn có thể sửa giỏ rồi thanh toán lại');
+      toast(s.session.releasedReason === 'prior_paid' ? 'Một phần giỏ đã được thu theo mã trước nên mã này không dùng nữa. Kiểm tra lại giỏ rồi bấm Thanh toán' : s.session.releasedReason === 'expired' ? 'Mã QR đã hết hạn vì quá 30 phút chưa thanh toán. Giỏ của bạn vẫn còn, bấm Thanh toán để tạo mã mới' : 'Thu ngân đã hủy đơn. Bạn có thể sửa giỏ rồi thanh toán lại');
       setBasket(null); go('/cart', true);
     }
   }, [b?.synced, s.session?.status, !!tx]);
   if (!b) return null;
   const voided = tx?.status === 'voided';
   const paid = tx?.status === 'paid';
+  const carry = s.session?.carryOver || 0; // mặt hàng quét thêm, chưa nằm trong đơn vừa trả
   // Mã QR chỉ có mã điểm và mã giỏ, hiện khi máy chủ đã nhận giỏ. Chưa gửi được giỏ (mất mạng) thì chờ, có mạng lại mã tự hiện.
   const qrText = b.synced && b.qrShort ? b.qrShort : '';
   const offline = s.online === false || !navigator.onLine;
@@ -68,6 +70,8 @@ export function Basket({ s, store }) {
           : paid ? html`<div class="ico-tile green lg"><${Icon} name="check"/></div><${Pill} tone="ok"><${Icon} name="check" size=${14}/>Đã hoàn thành thanh toán<//><h1>Cảm ơn bạn đã mua sắm</h1>`
           : html`<${Pill} tone="warn"><span class="dot"></span>Chờ thu ngân quét mã<//><h1>Đưa mã này cho thu ngân quét vào máy tính tiền</h1>`}
       </div>
+      ${!paid && !voided && html`<${PaidNotice} n=${s.notice}/>`}
+      ${paid && carry > 0 && html`<${Banner} tone="warn" icon="bag" title=${`Còn ${carry} mặt hàng chưa thanh toán`}>Đơn này đã được thu theo mã trước đó. Các mặt hàng bạn quét thêm sau đó nằm trong giỏ mới, bấm nút bên dưới để thanh toán tiếp.<//>`}
       ${paid && html`<div class="stack" style="gap:8px"><button class="btn primary" onClick=${() => go(`/bill/${tx.id}`)}><${Icon} name="receipt"/>Xem bill</button>
         ${tx.invoiceUrl && html`<a class="btn" href=${tx.invoiceUrl} target="_blank" rel="noopener"><${Icon} name="receipt"/>Xem hóa đơn điện tử</a>`}
         ${tx.transactionUrl && html`<a class="btn line" href=${tx.transactionUrl} target="_blank" rel="noopener"><${Icon} name="link"/>Xem chi tiết giao dịch</a>`}
@@ -77,7 +81,7 @@ export function Basket({ s, store }) {
       ${!paid && !voided && html`<div class="qrbox">${qrText ? html`<${QR} text=${qrText} ecc="M" label="Mã QR giỏ hàng"/>` : offline
         ? html`<div class="stack center" style="min-height:200px;justify-content:center;gap:8px"><${Icon} name="wifioff" size=${36}/><b>Chưa có mạng</b><span class="muted small">Cần có mạng để tạo mã QR thanh toán. Có mạng lại mã sẽ tự hiện.</span></div>`
         : html`<div class="row" style="justify-content:center;min-height:200px;gap:8px"><${Spinner}/><span class="muted">Đang tạo mã…</span></div>`}<div class="code">${b.ref}</div></div>`}
-      <div class="card flat tight"><div class="row"><div class="grow"><div class="small muted">${paid ? 'Số tiền chính xác' : 'Tạm tính (tham khảo)'} · ${paid && tx?.posItemCount != null ? tx.posItemCount : b.count} mặt hàng</div>
+      <div class="card flat tight"><div class="row"><div class="grow"><div class="small muted">${paid ? 'Số tiền chính xác' : 'Tạm tính (tham khảo)'} · ${paid && tx?.posItemCount != null ? tx.posItemCount : paid && tx?.itemCount != null ? tx.itemCount : b.count} mặt hàng</div>
         <b class="num" style="font-size:22px">${fmt.money(tx?.posAmount ?? b.total)}</b></div></div>
         <div class="xs muted">${paid && tx?.refundTotal > 0 ? `Đã hoàn trả ${fmt.money(tx.refundTotal)}. Thực thanh toán ${fmt.money((tx.posAmount ?? b.total) - tx.refundTotal)}` : paid ? 'Đã thanh toán theo giá chính thức của Dsmart POS. Có thể khác số tạm tính lúc quét (khuyến mãi tại quầy).' : 'Thu ngân đối chiếu số mặt hàng này với hàng trong túi. Số tiền cuối cùng do máy tính tiền tính theo giá và khuyến mãi'}</div></div>
       ${paid && tx?.cartDiff && html`<${DiffNotice} diff=${tx.cartDiff} title="Đơn ở quầy khác giỏ bạn đã quét" footer="Thu ngân đã điều chỉnh ở quầy. Số tiền và bill theo đơn tại quầy."/>`}
@@ -91,7 +95,7 @@ export function Basket({ s, store }) {
       <div class="small muted center">Mã được lưu trên điện thoại. Mất mạng, tắt máy hay tắt trình duyệt, mở lại link cửa hàng là thấy lại.</div>`}
     </div>
     <div class="bar-bottom"><div class="in">
-      <button class="btn primary" disabled=${!!busy || (!paid && !voided)} onClick=${act('done', async () => { await finishBasket(); go('/', true); })}>${busy === 'done' ? html`<${Spinner} sm/>` : paid || voided ? 'Xong' : html`<${Spinner} sm/>Chờ thu ngân xác nhận thanh toán`}</button>
+      <button class="btn primary" disabled=${!!busy || (!paid && !voided)} onClick=${act('done', async () => { const more = await finishBasket(); go(more ? '/cart' : '/', true); })}>${busy === 'done' ? html`<${Spinner} sm/>` : paid && carry > 0 ? 'Thanh toán phần còn lại' : paid || voided ? 'Xong' : html`<${Spinner} sm/>Chờ thu ngân xác nhận thanh toán`}</button>
       ${!paid && !voided && html`<div class="xs muted center">Nút Xong sẽ sáng khi Dsmart POS báo thanh toán thành công. Màn hình tự cập nhật.</div>`}
       ${!paid && !voided && html`<button class="btn line" disabled=${!!busy} onClick=${() => setAskMore(true)}><${Icon} name="bag"/>Tiếp tục mua sắm</button>`}
     </div></div>

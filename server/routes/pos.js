@@ -1,5 +1,6 @@
 import { nowIso, unauthorized } from '../util.js';
 import { hashKey, previewCart, claimCart, orderStatus, orderPaid, orderCancelled, basketPaid, basketCancelled, basketStatus, basketInvoice, basketRefund, basketUpdate } from '../services/pos-api.js';
+import { recordKeyReject } from '../services/pos-issues.js';
 
 /** API cho Dsmart POS gọi. Xác thực bằng khóa API trong header X-Api-Key (chuẩn dùng trong tài liệu; vẫn nhận Authorization: Bearer <khóa> cho tương thích). Chỉ dùng qua HTTPS. */
 export default async function posRoutes(app) {
@@ -12,6 +13,10 @@ export default async function posRoutes(app) {
     if (!key) throw unauthorized('NO_API_KEY', 'Thiếu khóa API (Authorization: Bearer <khóa>)');
     // Khóa đang luân chuyển còn dùng được đến `expires_at` (thời gian chuyển tiếp), sau đó tự vô hiệu.
     const row = db.prepare('SELECT * FROM integration_keys WHERE key_hash = ? AND active = 1 AND (expires_at IS NULL OR expires_at > ?)').get(hashKey(String(key)), nowIso());
+    if (!row && req.method === 'POST' && /\/baskets\/[^/]+\/paid$/.test(req.url.split('?')[0])) {
+      const old = db.prepare('SELECT * FROM integration_keys WHERE key_hash = ?').get(hashKey(String(key)));
+      if (old) { try { recordKeyReject(ctx, old, req.params.code, req.body || {}); } catch (x) { console.error('Không lưu được lần báo thanh toán bị từ chối:', x.message); } }
+    }
     if (!row) throw unauthorized('BAD_API_KEY', 'Khóa API không đúng hoặc đã bị thu hồi');
     db.prepare('UPDATE integration_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), row.id);
     req.scope = { keyId: row.id, name: row.name, storeId: row.store_id };

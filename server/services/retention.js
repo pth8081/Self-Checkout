@@ -63,7 +63,11 @@ export function runRetention(ctx, now = Date.now()) {
       for (const id of old) { dc.run(id); dp.run(id); }
       done.sessions = old.length;
     }
-    if (cfg.auditMonths > 0) done.audit = db.prepare('DELETE FROM audit_events WHERE ts < ?').run(monthsAgo(now, cfg.auditMonths)).changes;
+    if (cfg.auditMonths > 0) {
+      const cut = monthsAgo(now, cfg.auditMonths);
+      done.audit = db.prepare('DELETE FROM audit_events WHERE ts < ?').run(cut).changes
+        + db.prepare('DELETE FROM pos_rejects WHERE resolved_at IS NOT NULL AND last_at < ?').run(cut).changes; // chưa xử lý thì giữ
+    }
   })();
   const total = Object.values(done).reduce((a, b) => a + b, 0);
   const result = { at: nowIso(), config: cfg, done };
