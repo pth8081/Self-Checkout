@@ -101,6 +101,13 @@ CREATE TABLE IF NOT EXISTS payments (
   collected_at TEXT NOT NULL, provider TEXT, provider_ref TEXT, confirmations TEXT, voided_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_pay_store_time ON payments(store_id, collected_at);
+-- Lần Dsmart POS báo đã thu tiền nhưng BRG từ chối: giữ lại để quản lý xử lý (services/pos-issues.js).
+CREATE TABLE IF NOT EXISTS pos_rejects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, last_at TEXT NOT NULL, store_id TEXT, transaction_id TEXT,
+  cart_code TEXT NOT NULL, pos_order_ref TEXT NOT NULL, point_code TEXT, amount INTEGER, error_code TEXT NOT NULL, message TEXT,
+  key_name TEXT, tries INTEGER NOT NULL DEFAULT 1, resolved_at TEXT, resolved_by TEXT, resolve_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_rejects_cart ON pos_rejects(cart_code);
 CREATE TABLE IF NOT EXISTS exit_checks (
   id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_id TEXT NOT NULL REFERENCES transactions(id),
   store_id TEXT NOT NULL, staff_id TEXT NOT NULL, place TEXT NOT NULL DEFAULT 'gate',
@@ -168,6 +175,8 @@ export const MIGRATIONS = [
   ['transactions', 'extra_qty', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'extra_value', 'INTEGER NOT NULL DEFAULT 0'], ['transactions', 'less_qty', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'pos_draft_json', 'TEXT'],
   ['transactions', 'fb_satisfied', 'INTEGER'], ['transactions', 'fb_age', 'TEXT'], ['transactions', 'fb_comment', 'TEXT'], ['transactions', 'fb_at', 'TEXT'], // khảo sát hài lòng, xem services/feedback.js
+  ['transactions', 'pos_point', 'TEXT'], ['transactions', 'pos_fetched_at', 'TEXT'], ['transactions', 'pos_acks', 'TEXT'], // mã điểm lúc tạo giỏ; lúc thu ngân quét giỏ lần đầu; loại việc quản lý đã đánh dấu xử lý, ví dụ 'low,double' (services/pos-issues.js)
+  ['scan_sessions', 'root_id', 'TEXT'], // phiên gốc, khi phiên này chứa phần hàng chưa trả tách ra từ một phiên đã thanh toán (settleLateSession)
   ['transactions', 'bill_email', 'TEXT'], ['transactions', 'bill_email_status', 'TEXT'], ['transactions', 'bill_email_tries', 'INTEGER NOT NULL DEFAULT 0'],
   ['transactions', 'bill_email_error', 'TEXT'], ['transactions', 'bill_email_at', 'TEXT'],
   ['transactions', 'pos_bill_json', 'TEXT'], ['transactions', 'pos_invoice_url', 'TEXT'], ['transactions', 'pos_transaction_url', 'TEXT'],
@@ -183,13 +192,15 @@ export const EXTRA_INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_tx_pos_ref ON transactions(pos_order_ref)',
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_stores_pos_code ON stores(pos_code) WHERE pos_code <> ''",
   // Mã đơn Dsmart POS duy nhất trong từng cửa hàng (cửa hàng khác nhau được phép trùng mã). Chỉ mục này chỉ được tạo khi dữ liệu hiện có chưa trùng (xem migrate).
-  'CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_store_pos_ref ON transactions(store_id, pos_order_ref) WHERE pos_order_ref IS NOT NULL'
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_store_pos_ref ON transactions(store_id, pos_order_ref) WHERE pos_order_ref IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS idx_sessions_root ON scan_sessions(root_id)' // tìm các phiên tách ra từ cùng một lần mua (services/pos-issues.js)
 ];
 function migrate(db) {
   for (const [table, col, def] of MIGRATIONS) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_tx_pos_ref ON transactions(pos_order_ref)');
+  db.exec(EXTRA_INDEXES[3]);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_stores_pos_code ON stores(pos_code) WHERE pos_code <> ''");
   // Không tự xóa hay sửa dữ liệu: nếu đã có đơn trùng mã trong cùng cửa hàng thì chỉ cảnh báo và bỏ qua chỉ mục (code vẫn chặn trùng ở mức ứng dụng).
   const dup = db.prepare('SELECT store_id, pos_order_ref, COUNT(*) n FROM transactions WHERE pos_order_ref IS NOT NULL GROUP BY store_id, pos_order_ref HAVING COUNT(*) > 1').all();

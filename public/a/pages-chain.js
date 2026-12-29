@@ -1,6 +1,6 @@
 // Các trang quản trị: tổng quan, chi nhánh, tích hợp, báo cáo, tài khoản, nhật ký.
 import { html, useState, useEffect, useMemo, useAsync, fmt, go, toast, Sheet, Switch, Field, Spinner, QR, copyText, saveBlob, todayStr } from '/shared/lib.js';
-import { api, S, passkeyCreate, ROLE_VI, STAFF_ROLES, BIN_NOTE, PAY_SOURCE, isPos, noGuard, cfgOf, PageHead, Tabs, Fold, Tile, Async, BarChart, StoreBar, useBusy, useDebounced, dm, addDays, actionLabel, ACTOR_VI, auditDetail, Icon, Pill, Banner, Empty, Confirm, ErrorBox } from '/a/common.js';
+import { api, S, passkeyCreate, ROLE_VI, STAFF_ROLES, BIN_NOTE, PAY_SOURCE, isPos, noGuard, cfgOf, ALL, PageHead, Tabs, Fold, Tile, Async, BarChart, StoreBar, useBusy, useDebounced, dm, addDays, actionLabel, ACTOR_VI, auditDetail, Icon, Pill, Banner, Empty, Confirm, ErrorBox } from '/a/common.js';
 
 // ============================== A01 Tổng quan chuỗi ==============================
 export function Overview({ stores, setStoreId }) {
@@ -18,6 +18,10 @@ export function Overview({ stores, setStoreId }) {
         else warns.push(html`<${Banner} key="price" tone="info" icon="info" title="Tra giá (API đối tác): đã bật">Chưa có lần tra giá nào từ khi máy chủ khởi động.<//>`);
       }
       if (al.pendingInvoices > 0) warns.push(html`<${Banner} key="inv" icon="receipt" title=${`${al.pendingInvoices} hóa đơn điện tử đang treo`}>Vào Tích hợp, tab Chuyển khoản & hóa đơn để thử xuất lại.<//>`);
+      const pi = al.posIssues || {};
+      const hot = [[pi.rejects, 'lần báo thanh toán bị từ chối'], [pi.double, 'đơn có thể thu hai lần'], [pi.low, 'đơn thu thấp bất thường'], [pi.unpaid, 'giỏ đã quét ở quầy nhưng chưa báo thanh toán']].filter(([n]) => n > 0);
+      if (hot.length) warns.push(html`<${Banner} key="pos" tone=${pi.rejects || pi.double || pi.low ? 'err' : 'warn'} title="Có việc cần xử lý với Dsmart POS">${hot.map(([n, t]) => `${n} ${t}`).join(', ')}.
+        <div style="margin-top:8px"><button class="btn sm line" onClick=${() => { setStoreId(ALL); go('/pos-orders?tab=can-xu-ly'); }}>Xem và xử lý</button></div><//>`);
       if (al.held > 0) warns.push(html`<${Banner} key="held" tone="err" title=${`${al.held} ca đang chờ quản lý xử lý`}>Khách đang chờ ở cổng. Mở chi nhánh để cho qua hoặc từ chối.<//>`);
       return html`<${Tabs} label="Tổng quan chuỗi" tabs=${[{ id: 'so-lieu', label: 'Số liệu hôm nay', body: html`
       <div class="tiles">

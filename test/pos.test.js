@@ -785,7 +785,7 @@ test('hủy đơn: hủy sau khi đã thanh toán thì đơn thành "voided", kh
   await app.close();
 });
 
-test('hủy đơn: khách sửa giỏ trên điện thoại sau khi POS đã quét và thu tiền thì khoản thu vẫn được ghi nhận, không làm hỏng giỏ mới của khách', async () => {
+test('hủy đơn: khách sửa giỏ trên điện thoại sau khi POS đã quét và thu tiền thì khoản thu vẫn được ghi nhận, hàng đã trả ra khỏi giỏ', async () => {
   const { app, key, id, tx } = await basketSetup();
   assert.equal((await call(app, 'POST', `/api/c/sessions/${id}/unlock`)).status, 200); // khách bấm "Sửa giỏ hàng"
   assert.equal(app.ctx.db.prepare('SELECT status FROM transactions WHERE id=?').get(tx.id).status, 'cancelled');
@@ -795,9 +795,10 @@ test('hủy đơn: khách sửa giỏ trên điện thoại sau khi POS đã qu�
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(app.ctx.db.prepare('SELECT status FROM transactions WHERE id=?').get(tx.id).status, 'paid');
   assert.equal(app.ctx.db.prepare('SELECT COUNT(*) n FROM payments WHERE transaction_id=? AND voided_at IS NULL').get(tx.id).n, 1);
-  // giỏ mới của khách vẫn nguyên
+  // mã mới chứa đúng các mặt hàng vừa trả tiền: phải bị hủy, khách thấy đơn đã thanh toán, không thể bị thu lần hai
   const sv = (await call(app, 'GET', `/api/c/sessions/${id}`)).body.session;
-  assert.equal(sv.status, 'locked'); assert.equal(sv.transaction.id, tx2.id);
+  assert.equal(sv.transaction.id, tx.id); assert.equal(sv.transaction.status, 'paid'); assert.equal(sv.carryOver, 0);
+  assert.equal(app.ctx.db.prepare('SELECT status FROM transactions WHERE id=?').get(tx2.id).status, 'cancelled');
   assert.ok(app.ctx.db.prepare(`SELECT 1 FROM audit_events WHERE action='pos.paid_after_cancel'`).get());
   await app.close();
 });

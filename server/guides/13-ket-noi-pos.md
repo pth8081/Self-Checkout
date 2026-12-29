@@ -48,7 +48,8 @@ g --> h
 Trang **Đơn Dsmart POS** (mỗi chi nhánh) hiện từng đơn và trạng thái. Chú ý:
 
 - **Lệch tiền:** số Dsmart POS khác tạm tính của BRG. Thường do khuyến mãi theo hóa đơn hoặc làm tròn; lệch lớn hoặc lặp lại thì báo nhà cung cấp Dsmart POS.
-- Với giỏ QR, Dsmart POS chỉ lấy giỏ rồi báo thanh toán, nên BRG không biết giỏ đang ở quầy: không có cảnh báo "Chờ lâu" và không cần **Nhả giỏ**. Khách chưa trả tiền thì bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới, hoặc chờ mã hết hạn. Khách đã trả tiền thì không thu lại, chờ Dsmart POS báo lại.
+- **Giỏ QR:** BRG ghi lại lúc thu ngân quét giỏ lần đầu. Quá 10 phút mà chưa có báo thanh toán thì giỏ hiện ở tab **Cần xử lý**. Không cần **Nhả giỏ**: khách chưa trả tiền thì bấm **Tiếp tục mua sắm** rồi **Thanh toán** để lấy mã mới.
+- **Tab Cần xử lý:** báo thanh toán bị từ chối, có thể thu hai lần, thu thấp bất thường, đã quét ở quầy mà chưa báo thanh toán. Xem cách xử lý ở "Quản lý, đối soát và hủy giao dịch".
 - **Chờ lâu** (chỉ ở luồng Dsmart POS nhận giỏ qua API): Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo kết quả. Hỏi thu ngân; nếu Dsmart POS sập thì bấm **Nhả giỏ** (ghi lý do) để khách không bị kẹt.
 - **Đã hủy sau khi khách ra:** xác minh với Dsmart POS.
 - Thẻ "Dsmart POS gọi vào BRG" ở mục Tích hợp hiện thống kê 24 giờ và lần dùng gần nhất của từng khóa. Khóa lâu không dùng ở chi nhánh đang chạy là dấu hiệu Dsmart POS không gọi được.

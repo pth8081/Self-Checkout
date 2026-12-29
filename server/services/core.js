@@ -63,7 +63,15 @@ export function sessionView(ctx, sessionId) {
   const items = itemsOf(db, sessionId);
   const t = totals(items);
   const tx = db.prepare(`SELECT * FROM transactions WHERE session_id = ? AND status IN ('awaiting_counter','paid','voided') ORDER BY created_at DESC LIMIT 1`).get(sessionId);
+  // Đơn được thu theo mã cũ sau khi khách đã quét thêm: phần chưa trả nằm ở phiên mới của cùng máy (xem settleLateSession).
+  // settled: phiên giỏ QR đã trả tiền xong. Điện thoại còn mặt hàng quét chưa gửi thì mở phiên khác để gửi, không được bỏ.
+  // Giỏ tạo trước bản 7.0 chưa có pos_point: nhận theo cách thanh toán của chi nhánh.
+  const settled = tx?.status === 'paid' && ['paid', 'exited'].includes(s.status) && (!!tx.pos_point || (!!tx.pos_order_ref && getStoreConfig(db, s.store_id).cfg.checkout_mode === 'basket'));
+  const paidQty = {};
+  if (settled) for (const i of JSON.parse(tx.items_json)) paidQty[i.sku] = (paidQty[i.sku] || 0) + i.qty;
+  const carry = settled ? db.prepare(`SELECT COALESCE(SUM(i.qty), 0) n FROM cart_items i JOIN scan_sessions x ON x.id = i.session_id WHERE x.device_id = ? AND x.root_id = ? AND x.id <> ? AND x.status = 'active'`).get(s.device_id, s.root_id || s.id, s.id).n : 0;
   return {
+    settled, carryOver: carry, ...(settled ? { paidQty } : {}),
     id: s.id, storeId: s.store_id, status: s.status, startedAt: s.started_at,
     items: items.map(itemView), itemCount: itemCount(items), ...t,
     ageRestricted: items.some((i) => i.age_restricted),
@@ -112,7 +120,7 @@ export function cleanBuyer(b) {
  * - Giỏ đang quét (chưa bấm Thanh toán): `activeHours` giờ không có thao tác thì đóng (phiên "bỏ quên").
  * - Giỏ QR đã bấm Thanh toán mà quá `lockedMinutes` phút chưa được thanh toán: HUỶ ĐƠN (mã QR hết hạn, lý do "expired"),
  *   nhưng GIỮ giỏ hàng, trả về trạng thái đang quét để khách tạo mã mới; giỏ đó rồi lại theo hạn `activeHours`.
- *   Mốc tính là lần cuối có động thái: lúc bấm Thanh toán, lúc Dsmart POS nhận giỏ hoặc cập nhật đơn.
+ *   Mốc tính là lần cuối có động thái: lúc bấm Thanh toán, lúc thu ngân quét giỏ lần đầu, lúc Dsmart POS nhận giỏ hoặc cập nhật đơn.
  * Nếu Dsmart POS vẫn báo thanh toán sau khi đơn hết hạn thì hệ thống vẫn nhận (tiền đã thu thật).
  * Giỏ kiểu cũ (có bước cổng ra) giữ cách xử lý cũ: theo `activeHours`.
  */
@@ -120,10 +128,10 @@ export function sweepStaleCarts(ctx, { activeHours = 3, lockedMinutes = 30 } = {
   const { db } = ctx;
   let n = 0;
   const base = { lockedMinutes, idleHours: activeHours }; // tham số cũ làm mặc định; cấu hình trong CSDL (chung/riêng chi nhánh) được ưu tiên
-  const locked = db.prepare(`SELECT t.id txId, t.store_id, t.session_id, t.pos_claimed_at, s.last_activity FROM transactions t JOIN scan_sessions s ON s.id = t.session_id
+  const locked = db.prepare(`SELECT t.id txId, t.store_id, t.session_id, t.pos_claimed_at, t.pos_fetched_at, s.last_activity FROM transactions t JOIN scan_sessions s ON s.id = t.session_id
     WHERE t.method = 'basket' AND t.status = 'awaiting_counter' AND s.status = 'locked'`).all();
   for (const r of locked) {
-    const last = [r.last_activity, r.pos_claimed_at].filter(Boolean).sort().pop();
+    const last = [r.last_activity, r.pos_claimed_at, r.pos_fetched_at].filter(Boolean).sort().pop();
     const lm = limitsFor(db, r.store_id, base).lockedMinutes;
     if (last >= new Date(Date.now() - lm * 60_000).toISOString()) continue;
     const ts = nowIso();
@@ -425,14 +433,57 @@ export function lockBasket(ctx, session, { ref, email } = {}) {
     const snapshot = fresh.map((i) => ({ sku: i.sku, barcode: i.barcode, name: i.name, price: i.unit_price, listPrice: i.list_price || null, noPrice: !!i.no_price, ...(i.unit ? { unit: i.unit } : {}), ...(i.kg_price != null ? { weighed: true, kgPrice: i.kg_price } : {}), qty: i.qty, discount: lineDiscount(i), ageRestricted: !!i.age_restricted }));
     const ts = nowIso();
     db.prepare(`INSERT INTO transactions(id,session_id,store_id,device_id,cart_code,transfer_content,subtotal,discount,total,method,status,
-      check_required,items_json,item_count,age_restricted,created_at,guard_skipped,bill_email) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      check_required,items_json,item_count,age_restricted,created_at,guard_skipped,bill_email,pos_point) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, session.id, session.store_id, session.device_id, code, code, t.subtotal, t.discount, t.total, 'basket', 'awaiting_counter', 0,
-        JSON.stringify(snapshot), itemCount(fresh), fresh.some((i) => i.age_restricted) ? 1 : 0, ts, 1, mail || null);
+        JSON.stringify(snapshot), itemCount(fresh), fresh.some((i) => i.age_restricted) ? 1 : 0, ts, 1, mail || null, store.pos_code);
     db.prepare(`UPDATE scan_sessions SET status='locked', locked_at=?, last_activity=? WHERE id=?`).run(ts, ts, session.id);
     logScan(db, session, 'cart_locked', null, id);
     audit(db, { storeId: session.store_id, actorType: 'customer', actorId: session.device_id.slice(0, 8), action: 'basket.created', entity: 'transaction', entityId: id, data: { total: t.total, items: fresh.length, ref: code } });
     return txView(ctx, db.prepare('SELECT * FROM transactions WHERE id = ?').get(id));
   })();
+}
+
+/**
+ * Dsmart POS báo đã thu theo mã cũ (mã đã hết hạn, hoặc khách đã quay lại sửa giỏ). Hàng đã trả tiền phải ra khỏi giỏ để không bị thu lần hai:
+ * đóng phiên cũ, hủy mã mới (nếu khách đã tạo), và chuyển phần khách quét thêm sang một phiên mới của cùng máy.
+ * Phiên cũ đã đóng từ trước (hai mã cũ lần lượt được báo thu): bỏ phần vừa trả khỏi phiên mới đang chứa hàng chưa trả.
+ * Trả về { settled, left }: settled=false khi phiên của đơn này đã đóng từ trước. Gọi trong db.transaction.
+ */
+export function settleLateSession(db, tx, ts) {
+  const s = db.prepare('SELECT * FROM scan_sessions WHERE id = ?').get(tx.session_id);
+  if (!s) return { settled: false, left: 0 };
+  if (!['active', 'locked'].includes(s.status)) { takePaidFromNext(db, s, tx, ts); return { settled: false, left: 0 }; }
+  db.prepare(`UPDATE transactions SET status='cancelled', cancel_reason='prior_paid' WHERE session_id=? AND id<>? AND status='awaiting_counter'`).run(s.id, tx.id);
+  const paid = new Map();
+  for (const i of JSON.parse(tx.items_json)) paid.set(String(i.sku), (paid.get(String(i.sku)) || 0) + i.qty);
+  const rest = itemsOf(db, s.id).map((i) => ({ id: i.id, qty: i.qty - (paid.get(String(i.sku)) || 0) })).filter((i) => i.qty > 0);
+  if (rest.length) {
+    const id = uuid();
+    db.prepare('INSERT INTO scan_sessions(id,store_id,device_id,status,started_at,last_activity,root_id) VALUES(?,?,?,?,?,?,?)').run(id, s.store_id, s.device_id, 'active', ts, ts, s.root_id || s.id);
+    db.prepare('INSERT INTO scan_events(session_id,store_id,type,ts) VALUES(?,?,?,?)').run(id, s.store_id, 'session_started', ts);
+    for (const r of rest) db.prepare('UPDATE cart_items SET session_id=?, qty=? WHERE id=?').run(id, r.qty, r.id);
+    db.prepare('INSERT INTO processed_ops(session_id,op_id,result) SELECT ?, op_id, result FROM processed_ops WHERE session_id = ?').run(id, s.id); // điện thoại gửi lại lần quét cũ sang phiên mới thì không cộng thêm
+  }
+  db.prepare(`UPDATE scan_sessions SET status='paid', ended_at=? WHERE id=?`).run(ts, s.id);
+  return { settled: true, left: rest.reduce((a, r) => a + r.qty, 0) };
+}
+
+function takePaidFromNext(db, s, tx, ts) {
+  const next = db.prepare("SELECT * FROM scan_sessions WHERE device_id = ? AND root_id = ? AND id <> ? AND status IN ('active','locked') ORDER BY started_at DESC LIMIT 1").get(s.device_id, s.root_id || s.id, s.id);
+  if (!next) return;
+  const owed = new Map();
+  for (const i of JSON.parse(tx.items_json)) owed.set(String(i.sku), (owed.get(String(i.sku)) || 0) + i.qty);
+  for (const p of db.prepare("SELECT items_json FROM transactions WHERE session_id = ? AND id <> ? AND status = 'paid'").all(s.id, tx.id)) {
+    for (const i of JSON.parse(p.items_json)) if (owed.has(String(i.sku))) owed.set(String(i.sku), owed.get(String(i.sku)) - i.qty);
+  }
+  const hit = itemsOf(db, next.id).filter((i) => (owed.get(String(i.sku)) || 0) > 0);
+  if (!hit.length) return;
+  for (const i of hit) {
+    const left = i.qty - owed.get(String(i.sku));
+    if (left > 0) db.prepare('UPDATE cart_items SET qty=? WHERE id=?').run(left, i.id); else db.prepare('DELETE FROM cart_items WHERE id=?').run(i.id);
+  }
+  db.prepare("UPDATE transactions SET status='cancelled', cancel_reason='prior_paid' WHERE session_id=? AND status='awaiting_counter'").run(next.id); // mã đang hiện còn chứa hàng vừa trả
+  db.prepare("UPDATE scan_sessions SET status='active', last_activity=? WHERE id=?").run(ts, next.id);
 }
 
 /** Khách bấm "Đã thanh toán xong": kết thúc giỏ, giao dịch chuyển sang `handed_off` (đã chuyển Dsmart POS) nếu Dsmart POS chưa báo. */

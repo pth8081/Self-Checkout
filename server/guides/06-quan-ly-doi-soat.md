@@ -102,6 +102,10 @@ Việc quản lý cần làm:
 |------|----------|
 | **Đơn lệch tiền** (số Dsmart POS khác tạm tính của BRG) | Xem nguyên nhân: khuyến mãi theo hóa đơn, làm tròn, hay sai sót. Lệch lớn hoặc lặp lại thì báo bộ phận Dsmart POS |
 | **Đơn chờ lâu** (Dsmart POS đã nhận giỏ nhưng quá 10 phút chưa báo thanh toán) | Hỏi thu ngân. Nếu Dsmart POS sập giữa chừng, bấm **Nhả giỏ** kèm lý do để khách không bị kẹt. Nhả rồi mà Dsmart POS vẫn báo đã thanh toán: giỏ QR thì BRG vẫn ghi nhận và đánh dấu để đối soát, luồng nhận giỏ qua API thì BRG từ chối, phải đối soát tay. **Giỏ QR thường không có trạng thái này** vì Dsmart POS chỉ báo khi đã thu tiền; khách tự bấm "Tiếp tục mua sắm" để lấy lại giỏ |
+| **Báo thanh toán bị từ chối** (tab Cần xử lý) | Dsmart POS báo đã thu nhưng BRG không ghi nhận được (sai dữ liệu, sai mã điểm, hai máy cùng thu một giỏ, khóa API đã hết hạn). Đối chiếu với Dsmart POS, nhờ báo lại nếu cần. Báo lại thành công thì dòng này tự mất. Không lưu được lần gọi dùng khóa API chưa từng có trong hệ thống hoặc nội dung không đọc được |
+| **Có thể thu hai lần** (tab Cần xử lý) | Hai mã giỏ của cùng một lần mua đều đã thu và có mặt hàng trùng. Kiểm tra trên Dsmart POS, hoàn tiền cho khách nếu thu trùng |
+| **Thu thấp bất thường** (tab Cần xử lý) | Thu thấp hơn tạm tính từ 30% và từ 50.000đ trở lên. Hỏi thu ngân: khách bớt hàng, khuyến mại lớn, hay gõ nhầm |
+| **Đã quét ở quầy, chưa báo thanh toán** (tab Cần xử lý) | Quá 10 phút từ lúc thu ngân quét. Kiểm tra trên Dsmart POS: đã thu mà chưa báo sang, hay khách bỏ lại hàng |
 | **Đơn đã hủy sau khi khách ra** | Xem nhật ký và xác minh với Dsmart POS, xử lý hàng hóa theo quy định của cửa hàng |
 | **Đối soát cuối ngày** | So số giao dịch và số tiền BRG đã thu trong ngày với báo cáo bán hàng của Dsmart POS (đơn có nguồn Scan & Checkout). Chênh lệch phải giải thích được |
 

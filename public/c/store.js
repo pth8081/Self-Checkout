@@ -33,6 +33,7 @@ let state = {
   queue: saved.queue || [],          // thao tác chưa gửi được
   issues: [],                        // lỗi phát hiện khi đồng bộ nền
   receipt: saved.receipt || null,    // bản lưu QR biên nhận để xem khi mất mạng
+  notice: saved.notice || null,      // đơn vừa được thu theo mã cũ, để báo khách ở giỏ mới
   basket: saved.basket || null,      // giỏ QR đưa cho Dsmart POS: lưu trên máy để mở lại được khi mất mạng hoặc tắt trình duyệt
   online: navigator.onLine,
   syncing: false,
@@ -40,7 +41,7 @@ let state = {
 };
 const subs = new Set();
 function persist() {
-  LS.set('brg.c.v1', { storeCode: state.storeCode, store: state.store, session: state.session, queue: state.queue, receipt: state.receipt, basket: state.basket });
+  LS.set('brg.c.v1', { storeCode: state.storeCode, store: state.store, session: state.session, queue: state.queue, receipt: state.receipt, basket: state.basket, notice: state.notice });
 }
 export function setState(patch) {
   state = { ...state, ...patch };
@@ -94,13 +95,13 @@ export async function loadStore(code) {
 
 export function setStoreCode(code) {
   const c = String(code || '').toUpperCase();
-  if (c && c !== state.storeCode) setState({ storeCode: c, store: null, session: null, queue: [], issues: [] });
+  if (c && c !== state.storeCode) setState({ storeCode: c, store: null, session: null, queue: [], issues: [], notice: null });
 }
 
 /** Mở (hoặc nối lại) phiên mua sắm. Trả về { resumed } để màn hình hỏi khách. */
 export async function openSession({ fresh = false } = {}) {
   const r = await api.post('/sessions', { storeId: state.storeCode, fresh });
-  setState({ session: r.session, queue: fresh ? [] : state.queue, issues: [] });
+  setState({ session: r.session, queue: fresh ? [] : state.queue, issues: [], ...(fresh ? { notice: null } : {}) });
   return r;
 }
 
@@ -119,12 +120,15 @@ export async function refreshSession() {
       return { session: r.session, ended: false };
     } catch { return null; }
   }
+  const before = state.session;
   try {
-    const r = await api.get(`/sessions/${state.session.id}`);
+    const r = await api.get(`/sessions/${before.id}`);
+    if (state.session !== before) return null; // giỏ đã đổi trong lúc chờ (vừa tạo mã, vừa quét, vừa chuyển giỏ): câu trả lời này đã cũ
     const ended = ['abandoned', 'exited'].includes(r.session.status) || (r.session.status === 'paid' && r.session.transaction?.exitStatus === 'exited');
     setState({ session: r.session, online: true });
     if (r.session.transaction?.status === 'paid') saveReceipt(r.session.transaction);
     adoptBasket(r.session);
+    await leaveSettled();
     return { session: r.session, ended };
   } catch (e) {
     if (e.status === 0) { setState({ online: false }); return null; }
@@ -134,6 +138,39 @@ export async function refreshSession() {
 }
 
 // ---------- Giỏ QR cho Dsmart POS ----------
+/**
+ * Máy chủ báo giỏ này đã trả tiền xong (Dsmart POS báo thu theo mã cũ) mà điện thoại không ở màn mã QR.
+ * Còn mặt hàng chưa trả (quét chưa gửi, hoặc máy chủ đã tách sang giỏ mới): chuyển sang giỏ mới, giữ nguyên các lần quét. Không còn gì: hiện màn đã thanh toán.
+ */
+const skuOf = new Map(); // mã dòng -> mã hàng của giỏ mới (mã dòng không đổi khi máy chủ chuyển sang)
+async function leaveSettled() {
+  const old = state.session;
+  if (!old?.settled || state.basket?.synced) return;
+  const tx = old.transaction;
+  // Các thao tác chưa gửi, tính lại cho giỏ mới. Đổi số lượng là "tổng muốn mua", nên trừ phần đã trả.
+  const rest = () => {
+    const want = new Map(), out = [];
+    for (const o of state.queue) { if (o.type === 'scan') out.push(o); else want.set(o.itemId, { ...o, qty: o.type === 'remove' ? 0 : o.qty }); }
+    for (const o of want.values()) {
+      const it = old.items.find((x) => x.id === o.itemId);
+      const sku = it?.sku ?? skuOf.get(o.itemId);
+      const qty = o.qty - (old.paidQty?.[sku] || 0);
+      if (!it) out.unshift({ ...o, type: 'setQty', qty: Math.max(0, qty) }); // dòng này máy chủ đã chuyển sang giỏ mới, mã dòng giữ nguyên. Đặt trước các lần quét để số lượng tuyệt đối không đè mất lần quét
+      else for (let k = 0; k < qty; k++) out.push({ id: `${o.id}-${k}`, type: 'scan', barcode: it.barcode });
+    }
+    return out;
+  };
+  if (!rest().length && (state.basket || !old.carryOver)) {
+    setState({ queue: [], basket: { ref: tx.code, qrShort: null, total: tx.total, count: tx.itemCount, pending: 0, synced: true, at: Date.now() } });
+    return;
+  }
+  const r = await api.post('/sessions', { storeId: old.storeId }); // lỗi mạng: giữ nguyên hàng đợi, lần sau thử lại
+  if (state.session?.id !== old.id) return;
+  for (const i of r.session.items) skuOf.set(i.id, i.sku);
+  setState({ session: r.session, queue: rest(), notice: { txId: tx.id, code: tx.code } });
+  toast(`Đơn ${tx.code} đã thanh toán xong. Giỏ chỉ còn các mặt hàng chưa trả tiền`);
+}
+export const dismissNotice = () => setState({ notice: null });
 export const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 /** Khách để lại email nhận bill: lưu trên máy và gửi lên máy chủ khi giỏ đã đồng bộ (hoặc đã thanh toán thì gửi bill ngay). */
 export async function setBillEmail(email, txId) {
@@ -159,6 +196,7 @@ export function basketItems(st) {
 /** Máy chủ đã có giỏ khóa (mở lại trên trình duyệt khác, mất dữ liệu trang): lấy lại QR từ máy chủ. */
 function adoptBasket(session) {
   const tx = session?.transaction;
+  if (tx?.status === 'awaiting_counter' && !state.basket && state.queue.length) return; // khách đã quay lại mua tiếp lúc mất mạng, còn lần quét chưa gửi: gửi xong mới tính, không hiện lại mã cũ
   if (tx?.method === 'basket' && tx.basketQr && (tx.status === 'awaiting_counter' || tx.status === 'paid')) {
     const b = state.basket;
     if (!b || b.ref !== tx.code) setState({ basket: { ref: tx.code, qrShort: tx.basketQr, total: tx.total, count: tx.itemCount, pending: 0, synced: true, at: Date.parse(tx.createdAt) } });
@@ -195,6 +233,7 @@ export async function syncBasket() {
       setState({ session: r.session, online: true, basket: { ...state.basket, synced: true, total: tx.total, count: tx.itemCount, qrShort: tx.basketQr || null, pending: 0, error: null } });
     } catch (e) {
       if (e.status === 0) { setState({ online: false }); return; }
+      await refreshSession().catch(() => {});
       if (state.basket?.ref === b.ref) setState({ basket: { ...state.basket, error: e.message } });
     } finally { syncing = null; }
   })();
@@ -250,11 +289,14 @@ export async function editBasket() {
   setState({ basket: null });
 }
 
-/** Đã thanh toán xong: kết thúc giỏ. */
+/** Đã thanh toán xong: kết thúc giỏ. Còn mặt hàng quét thêm chưa trả tiền thì mở lại giỏ chứa phần đó, trả về true. */
 export async function finishBasket() {
   const sid = state.session?.id;
-  setState({ basket: null, session: null, queue: [] });
+  const carry = state.session?.carryOver > 0 || (!!state.session?.settled && state.queue.some((o) => o.type === 'scan'));
+  setState({ basket: null, session: null, notice: null, queue: carry ? state.queue.filter((o) => o.type === 'scan') : [] });
   if (sid) { try { await api.post(`/sessions/${sid}/finish`); } catch { /* máy chủ sẽ tự dọn giỏ bỏ quên */ } }
+  if (!carry) return false;
+  try { await openSession(); await flush(); return true; } catch { return false; } // mất mạng: bấm bắt đầu ở trang chủ sẽ mở lại giỏ này
 }
 
 function saveReceipt(tx) {
@@ -268,18 +310,46 @@ let flushRetry = false;
 const enqueue = (op) => setState({ queue: [...state.queue, op] });
 
 /** Gửi toàn bộ thao tác đang chờ. Trả về Map(id -> kết quả) hoặc null nếu chưa gửi được. */
-export async function flush(immediate = new Set()) {
+export function flush(immediate = new Set()) {
+  // Lần lượt từng lượt gửi: hai lượt chen nhau lúc đang mở khóa giỏ có thể làm mất lần quét.
+  const run = lastFlush.then(() => flushAll(immediate));
+  lastFlush = run.catch(() => {});
+  return run;
+}
+let lastFlush = Promise.resolve();
+async function flushAll(immediate) {
+  const all = new Map();
+  for (;;) { // máy chủ nhận tối đa 100 thao tác mỗi lần
+    const left = state.queue.length;
+    const m = await flushSome(immediate);
+    if (m === null) return null;
+    for (const [k, v] of m) all.set(k, v);
+    if (!state.queue.length || !m.size || state.queue.length >= left) return all;
+  }
+}
+async function flushSome(immediate) {
+  const sid = state.session?.id;
   const r = await flushOnce(immediate);
   if (r !== 'LOCKED') return r;
+  if (state.session?.id !== sid) return await flushOnce(immediate); // luồng khác vừa chuyển sang giỏ mới
   flushRetry = true;
-  try { await api.post(`/sessions/${state.session.id}/unlock`); return await flushOnce(immediate); }
-  catch { await refreshSession(); return new Map(); }
+  try {
+    if (state.basket?.synced) throw new Error('giữ mã QR đang hiện'); // mã chưa gửi được thì máy chủ còn khóa theo mã cũ: phải mở khóa để gửi các lần quét
+    await api.post(`/sessions/${sid}/unlock`); return await flushOnce(immediate);
+  } catch (e) {
+    if (e.status === 0) { setState({ online: false }); return null; } // rớt mạng: giữ nguyên hàng đợi
+    const seen = await refreshSession();
+    if (state.session && state.session.id !== sid) return await flushOnce(immediate); // giỏ cũ đã trả tiền: gửi các lần quét vào giỏ mới
+    if (!seen) return null; // chưa biết chắc trạng thái giỏ: giữ hàng đợi, lần sau thử lại
+    if (state.basket && !state.session?.settled) { setState({ queue: [] }); toast('Giỏ hàng đã thay đổi ở nơi khác, đã tải lại'); }
+    return new Map();
+  }
   finally { flushRetry = false; }
 }
 async function flushOnce(immediate) {
   while (flushing) await flushing.catch(() => {});
   if (!state.queue.length || !state.session) return new Map();
-  const ops = [...state.queue];
+  const ops = state.queue.slice(0, 100);
   flushing = (async () => {
     setState({ syncing: true });
     try {
@@ -296,8 +366,9 @@ async function flushOnce(immediate) {
     } catch (e) {
       setState({ syncing: false });
       if (e.status === 0) { setState({ online: false }); return null; }
-      if (e.code === 'SESSION_LOCKED' && !state.basket && !flushRetry) return 'LOCKED'; // khách đã sửa giỏ nhưng máy chủ còn khóa
-      if (e.code === 'SESSION_LOCKED' || e.code === 'SESSION_NOT_FOUND') {
+      if (e.code === 'SESSION_LOCKED' && !flushRetry) return 'LOCKED'; // khách đã sửa giỏ nhưng máy chủ còn khóa, hoặc giỏ đã trả tiền
+      if (e.code === 'SESSION_LOCKED') return null; // vẫn khóa sau khi đã thử mở: giữ hàng đợi, lần sau thử lại
+      if (e.code === 'SESSION_NOT_FOUND') {
         setState({ queue: [] });
         await refreshSession();
         toast('Giỏ hàng đã thay đổi ở nơi khác, đã tải lại');

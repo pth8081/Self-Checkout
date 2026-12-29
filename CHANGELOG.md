@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 7.0 (2026-12-29)
+
+- Chặn khách bị thu hai lần khi báo thanh toán muộn; lưu báo thanh toán bị từ chối; tab Cần xử lý ở Đơn Dsmart POS (thu thấp bất thường, thu hai lần, đã quét chưa báo thanh toán); đổi Mã điểm không làm hỏng giỏ đang chờ
+
 ## 6.9 (2026-12-26)
 
 - Thêm lựa chọn Toàn chuỗi cho 7 màn hình quản trị (Hôm nay, Giao dịch, Đơn Dsmart POS, Nhân viên & ca, Kiểm tra ngẫu nhiên, Đối soát, Mã không tìm thấy), mở sẵn Toàn chuỗi khi vào lần đầu

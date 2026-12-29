@@ -23,6 +23,7 @@ import { storeQrPdf } from '../services/qr-pdf.js';
 import { newKey, previewCart, claimCart, orderPaid, orderCancelled, orderStatus, posLinkConfig, savePosLinkConfig } from '../services/pos-api.js';
 import { userView } from './staff.js';
 import { registerGuides } from './guides.js';
+import { listIssues, resolveIssue, amountDiffers, DIFFERS_SQL } from '../services/pos-issues.js';
 
 const ROLES = ['chain_admin', 'branch_admin', 'cashier', 'gate', 'cashier_gate'];
 const STAFF_ROLES = ['cashier', 'gate', 'cashier_gate'];
@@ -247,6 +248,7 @@ export default async function adminRoutes(app) {
           priceApi: priceStatus(ctx),
           stalePos: stores.filter((x) => x.enabled && x.posStale).map((x) => ({ id: x.id, name: x.name, lag: x.posLagMinutes, limit: x.staleLimit })),
           pendingInvoices: db.prepare(`SELECT COUNT(*) n FROM invoices WHERE status='pending'`).get().n,
+          posIssues: listIssues(ctx, { args: [], w: () => '1=1' }).counts,
           held: db.prepare(`SELECT COUNT(*) n FROM transactions WHERE exit_status='held'`).get().n
         }
       };
@@ -553,7 +555,7 @@ export default async function adminRoutes(app) {
           const since = new Date(Date.now() - 86400_000).toISOString();
           const n = (w) => db.prepare(`SELECT COUNT(*) n FROM transactions WHERE pos_order_ref IS NOT NULL AND pos_claimed_at >= ? ${w}`).get(since).n;
           return { keys: db.prepare('SELECT COUNT(*) n FROM integration_keys WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?)').get(nowIso()).n, lastUsedAt: db.prepare('SELECT MAX(last_used_at) t FROM integration_keys').get().t,
-            last24h: { claimed: n(''), paid: n(`AND pos_status = 'paid'`), cancelled: n(`AND pos_status = 'cancelled'`), differs: n(`AND pos_amount IS NOT NULL AND pos_amount != total`), waiting: n(`AND pos_status = 'claimed'`) } };
+            last24h: { claimed: n(''), paid: n(`AND pos_status = 'paid'`), cancelled: n(`AND pos_status = 'cancelled'`), differs: n(`AND ${DIFFERS_SQL}`), waiting: n(`AND pos_status = 'claimed'`) } };
         })(),
         isProd: config.isProd,
         hasClassicStores: !!db.prepare(`SELECT 1 FROM store_config WHERE checkout_mode = 'classic' LIMIT 1`).get(), // luồng cũ đang khóa: chỉ khi còn chi nhánh dùng mới hiện thẻ chuyển khoản QR và hóa đơn của BRG
@@ -665,13 +667,17 @@ export default async function adminRoutes(app) {
       const sc = scopeOf(req); const names = storeNames();
       const where = [sc.w(), 'pos_order_ref IS NOT NULL']; const args = [...sc.args];
       if (req.query.status) { where.push('pos_status = ?'); args.push(String(req.query.status)); }
-      if (req.query.differs) where.push('pos_amount IS NOT NULL AND pos_amount != total');
+      if (req.query.differs) where.push(DIFFERS_SQL);
       // Toàn chuỗi có nhiều đơn: đơn đang chờ Dsmart POS lên trước để không bị rơi khỏi 200 dòng.
       const first = sc.all ? "CASE WHEN pos_status = 'claimed' THEN 0 ELSE 1 END, " : '';
       const rows = db.prepare(`SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY ${first}created_at DESC LIMIT 200`).all(...args);
       return { orders: rows.map((t) => ({ transactionId: t.id, storeId: t.store_id, storeName: names[t.store_id], code: t.cart_code, posOrderRef: t.pos_order_ref, posStatus: t.pos_status, status: t.status, brgTotal: t.total, posAmount: t.pos_amount,
-        differs: t.pos_amount != null && t.pos_amount !== t.total, invoiceNo: t.pos_invoice_no, cashier: t.pos_cashier, terminal: t.pos_terminal, claimedAt: t.pos_claimed_at, paidAt: t.paid_at, exitStatus: t.exit_status })) };
+        differs: amountDiffers(t), invoiceNo: t.pos_invoice_no, cashier: t.pos_cashier, terminal: t.pos_terminal, claimedAt: t.pos_claimed_at, paidAt: t.paid_at, exitStatus: t.exit_status })) };
     });
+
+    // Việc cần xử lý: báo thanh toán bị từ chối, thu hai lần, thu thấp bất thường, đã quét ở quầy mà chưa báo thanh toán.
+    s.get('/pos/issues', async (req) => listIssues(ctx, scopeOf(req), storeNames()));
+    s.post('/pos/issues/resolve', async (req) => resolveIssue(ctx, req.user, req.body || {}));
 
     // Giải cứu khách khi Dsmart POS đã nhận giỏ nhưng không báo kết quả (Dsmart POS sập giữa chừng): quản lý nhả giỏ về cho khách.
     // Giỏ QR: nếu sau đó Dsmart POS vẫn báo "đã thanh toán" thì BRG vẫn ghi nhận (ghi nhật ký "thanh toán sau khi hủy"). Luồng cũ (carts/orders) thì từ chối ORDER_CANCELLED và cần đối soát tay.
@@ -1001,7 +1007,10 @@ export default async function adminRoutes(app) {
             ? `${who} báo đã thanh toán ${d.amount?.toLocaleString('vi-VN')}₫ (${({ cash: 'tiền mặt', qr_transfer: 'chuyển khoản', card: 'thẻ', ewallet: 'ví điện tử' })[d.method] || 'cách khác'})${d.invoiceNo ? `, hóa đơn ${d.invoiceNo}` : ''}`
             : `${who} thu ${d.method === 'cash' ? `tiền mặt${d.cashReceived ? `, khách đưa ${d.cashReceived.toLocaleString('vi-VN')}₫, thối ${d.change?.toLocaleString('vi-VN')}₫` : ''}` : 'chuyển khoản (đã đối chiếu)'}`],
           'payment.refunded': ['warn', `${who} hoàn trả ${d.amount?.toLocaleString('vi-VN')}₫${d.reason ? `: ${d.reason}` : ''}`],
-          'pos.paid_after_cancel': ['warn', `Dsmart POS báo đã thu ${d.amount?.toLocaleString('vi-VN')}₫ sau khi khách sửa giỏ (giỏ cũ đã bị khách hủy trên điện thoại)`],
+          'pos.paid_after_cancel': ['warn', `Dsmart POS báo đã thu ${d.amount?.toLocaleString('vi-VN')}₫ theo mã cũ (mã đã hết hạn hoặc khách đã sửa giỏ)${d.left ? `. ${d.left} mặt hàng quét thêm được chuyển sang giỏ mới` : ''}`],
+          'cart.expired': ['warn', `Mã QR hết hạn vì quá ${d.lockedMinutes || ''} phút chưa thanh toán`],
+          'pos.fetched': ['info', `Thu ngân quét giỏ ở quầy (${who})`],
+          'pos.issue_resolved': ['ok', `${who} đánh dấu đã xử lý: ${d.note}`],
           'pos.claimed': ['info', `${who} nhận giỏ vào đơn Dsmart POS ${d.posOrderRef}${d.cashier ? `, thu ngân ${d.cashier}` : ''}`],
           'pos.amount_differs': ['warn', `Số tiền Dsmart POS ${d.posAmount?.toLocaleString('vi-VN')}₫ khác tạm tính ${d.brgTotal?.toLocaleString('vi-VN')}₫`],
           'pos.released': ['warn', `${who} nhả giỏ vì Dsmart POS không báo kết quả: ${d.reason}`],
@@ -1021,7 +1030,7 @@ export default async function adminRoutes(app) {
       }
       events.sort((a, b) => a.ts.localeCompare(b.ts));
       return {
-        transaction: txView(ctx, tx, { staff: true }), events, voidReason: tx.void_reason, cartDiff: cartDiffOf(tx), feedback: feedbackOf(tx),
+        transaction: txView(ctx, tx, { staff: true }), differs: amountDiffers(tx), events, voidReason: tx.void_reason, cartDiff: cartDiffOf(tx), feedback: feedbackOf(tx),
         refunds: db.prepare('SELECT ref, amount, method, reason, lines_json, created_at FROM refunds WHERE transaction_id = ? ORDER BY id').all(tx.id).map((r) => ({ ref: r.ref, amount: r.amount, method: r.method, reason: r.reason, at: r.created_at, lines: r.lines_json ? JSON.parse(r.lines_json) : [] })),
         payments: payments.map((p) => ({ id: p.id, kind: p.kind, method: p.method, amount: p.amount, cashReceived: p.cash_received, change: p.change_given, by: p.collected_by, at: p.collected_at, voided: !!p.voided_at })),
         checks: checks.map((c) => ({ id: c.id, place: c.place, result: c.result, kind: c.kind, amount: c.amount, note: c.note, action: c.action, by: c.staff_id, at: c.created_at, resolution: c.resolution, resolvedBy: c.resolved_by })),

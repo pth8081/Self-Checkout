@@ -63,7 +63,7 @@ export function Transactions({ ctx }) {
     <${StoreBar} ...${ctx}/>
     <div class="card tight"><div class="toolbar">
       <div class="field"><label for="t-date">Ngày</label><input id="t-date" class="input" type="date" value=${date} onChange=${(e) => setDate(e.target.value)}/></div>
-      <div class="field"><label for="t-st">Trạng thái</label><select id="t-st" class="input" value=${status} onChange=${(e) => setStatus(e.target.value)}><option value="">Tất cả</option><option value="paid">Đã thu tiền</option><option value="awaiting_counter">Chờ thu tiền</option><option value="voided">Đã hủy</option></select></div>
+      <div class="field"><label for="t-st">Trạng thái</label><select id="t-st" class="input" value=${status} onChange=${(e) => setStatus(e.target.value)}><option value="">Tất cả</option><option value="paid">Đã thu tiền</option><option value="awaiting_counter">Chờ thu tiền</option><option value="cancelled">Đã hủy giỏ, hết hạn</option><option value="voided">Đã hủy</option></select></div>
       ${!ng && html`<div class="field"><label for="t-ex">Cổng ra</label><select id="t-ex" class="input" value=${exit} onChange=${(e) => setExit(e.target.value)}><option value="">Tất cả</option><option value="exited">Đã ra cổng</option><option value="checking">Đang kiểm tra</option><option value="held">Chờ quản lý</option><option value="none">Chưa ra cổng</option></select></div>`}
       <div class="field grow"><label for="t-q">Tìm mã giỏ hàng</label><input id="t-q" class="input" placeholder="Ví dụ GH-Q7-0012" value=${q} onInput=${(e) => setQ(e.target.value)}/></div>
       ${date && html`<button class="btn sm line" onClick=${() => setDate('')}>Tất cả các ngày</button>`}</div></div>
@@ -144,10 +144,10 @@ export function TxDetail({ ctx, id }) {
           ${t.posOrderRef && html`<div class="card" id="pos-block"><div class="cardhead"><h2>Thu qua Dsmart POS</h2>${posPill(t.posStatus)}${waitedLong(t.posStatus, po?.claimedAt) && html`<${Pill} tone="warn">Chờ lâu<//>`}</div>
             <div class="kv"><span>Mã đơn Dsmart POS</span><span>${t.posOrderRef}</span>
               <span>Số tiền BRG</span><span>${fmt.money(t.total)}</span>
-              <span>Số tiền Dsmart POS</span><span class=${t.posAmount != null && t.posAmount !== t.total ? 'differs' : ''}>${t.posAmount != null ? fmt.money(t.posAmount) : 'Chưa báo'}</span>
+              <span>Số tiền Dsmart POS</span><span class=${st.data.differs ? 'differs' : ''}>${t.posAmount != null ? fmt.money(t.posAmount) : 'Chưa báo'}</span>
               <span>Thu ngân / quầy</span><span>${po ? [po.cashier, po.terminal].filter(Boolean).join(' / ') || '–' : '–'}</span>
               ${po?.claimedAt && html`<span>Dsmart POS nhận giỏ lúc</span><span>${fmt.dateTime(po.claimedAt)}</span>`}</div>
-            ${t.posAmount != null && t.posAmount !== t.total && html`<${Banner} tone="err" title="Số tiền Dsmart POS lệch với BRG">Dsmart POS báo ${fmt.money(t.posAmount)}, BRG tính ${fmt.money(t.total)} (${t.posAmount > t.total ? 'Dsmart POS thu nhiều hơn' : 'Dsmart POS thu ít hơn'} ${fmt.money(Math.abs(t.posAmount - t.total))}). Hãy đối chiếu với đơn trên Dsmart POS.<//>`}
+            ${st.data.differs && html`<${Banner} tone="err" title="Số tiền Dsmart POS lệch với BRG">Dsmart POS báo ${fmt.money(t.posAmount)}, BRG tính ${fmt.money(t.total)} (${t.posAmount > t.total ? 'Dsmart POS thu nhiều hơn' : 'Dsmart POS thu ít hơn'} ${fmt.money(Math.abs(t.posAmount - t.total))}). Hãy đối chiếu với đơn trên Dsmart POS.<//>`}
             ${waitedLong(t.posStatus, po?.claimedAt) && html`<div class="stack"><div class="small muted">Dsmart POS đã nhận giỏ hơn 10 phút nhưng chưa báo kết quả. Nếu Dsmart POS gặp sự cố, bạn có thể nhả giỏ để thu lại.</div><button class="btn sm danger-line auto" onClick=${() => setReleasing(true)}>Nhả giỏ</button></div>`}</div>`}
           ${d.transaction?.cancelReason === 'expired' && html`<div class="card"><h2>Mã QR hết hạn</h2><div class="small muted">Khách bấm Thanh toán nhưng quá thời hạn (mặc định 30 phút) chưa thanh toán nên hệ thống tự hủy đơn. Giỏ hàng của khách vẫn được giữ để tạo mã mới. Nếu Dsmart POS báo thanh toán sau đó, hệ thống vẫn ghi nhận.</div></div>`}
           ${canVoid && html`<div class="card"><h2>Hành động quản lý</h2><p class="small muted">${gd ? 'Hủy khi thu nhầm hoặc khách trả hàng trước khi ra cổng.' : 'Hủy khi thu nhầm hoặc khách trả hàng.'}</p>${t.posOrderRef && html`<${Banner} tone="info" icon="info">Giao dịch này thu qua Dsmart POS. Hủy ở đây chỉ trừ trong BRG, bạn cần hủy cả đơn trên Dsmart POS.<//>`}<button class="btn danger-line" onClick=${() => setVoiding(true)}><${Icon} name="trash"/>Hủy giao dịch</button></div>`}` },
@@ -177,6 +177,50 @@ export function TxDetail({ ctx, id }) {
 }
 
 // ============================== Đơn Dsmart POS ==============================
+const UNPAID_VI = { waiting: ['Đang chờ', 'info'], expired: ['Mã hết hạn', 'warn'], edited: ['Khách sửa giỏ', 'warn'] };
+
+/** Đánh dấu đã xử lý một việc, bắt buộc ghi kết quả để còn dấu vết trong Nhật ký. */
+function ResolveIssue({ item, onClose, onDone }) {
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, run] = useBusy();
+  const ok = async () => {
+    if (!note.trim()) return setErr('Hãy ghi kết quả xử lý');
+    const r = await run(async () => { try { await api.post('/pos/issues/resolve', { kind: item.kind, id: item.id, note: note.trim() }); } catch (x) { setErr(x.message); throw x; } }, 'Đã đánh dấu xử lý xong');
+    if (r) { onDone(); onClose(); }
+  };
+  return html`<${Confirm} title=${`Đã xử lý xong ${item.code}?`} text="Việc này sẽ không hiện trong danh sách nữa. Ghi chú được lưu vào Nhật ký. Thao tác này không đổi số tiền hay doanh thu." ok="Đã xử lý xong" cancel="Đóng" busy=${busy} onOk=${ok} onCancel=${onClose}>
+    <${Field} label="Kết quả xử lý (bắt buộc)" error=${err}><textarea class=${`input ${err ? 'err' : ''}`} value=${note} onInput=${(e) => setNote(e.target.value)} aria-label="Kết quả xử lý" placeholder="Ví dụ: đã đối chiếu với Dsmart POS, tiền thu đúng" autofocus></textarea><//><//>`;
+}
+
+/** Một nhóm việc: tiêu đề, giải thích ngắn, danh sách. rows: [{ key, kind, id, code, tx, store, at, main, sub, pill }] */
+function IssueGroup({ id, title, hint, rows, tone, onPick }) {
+  if (!rows.length) return null;
+  return html`<div class="card" id=${id}><h2>${title} <${Pill} tone=${tone}>${rows.length}<//></h2><div class="small muted" style="margin-bottom:8px">${hint}</div>
+    <div class="list">${rows.map((r) => html`<div class="item" key=${r.key} style="align-items:flex-start;flex-wrap:wrap;gap:8px 12px">
+      <div class="grow" style="min-width:200px"><div class="row wrap" style="gap:6px"><b>${r.code}</b>${r.pill}</div><div class="small">${r.main}</div><div class="xs muted">${[r.store, fmt.when(r.at), r.sub].filter(Boolean).join(' · ')}</div></div>
+      <div class="row" style="gap:8px">${r.tx && html`<button class="btn sm line" onClick=${() => go(`/transactions/${r.tx}`)}>Xem đơn</button>`}<button class="btn sm" onClick=${() => onPick(r)}>Đã xử lý</button></div></div>`)}</div></div>`;
+}
+
+function PosIssues({ d, showStore, reload }) {
+  const [pick, setPick] = useState(null);
+  const st = (x) => (showStore ? x.storeName : '');
+  const ref = (x) => (x.posOrderRef ? `đơn ${x.posOrderRef}` : '');
+  const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
+  return html`<div class="stack-lg" id="pos-issues">
+    ${total === 0 && html`<${Empty} icon="check" title="Không có việc cần xử lý" text=${`Trong ${d.days} ngày qua không có báo thanh toán bị từ chối, thu hai lần, thu thấp bất thường hay giỏ quét ở quầy mà chưa báo thanh toán.`}/>`}
+    <${IssueGroup} id="is-rejects" tone="err" title="Báo thanh toán bị từ chối" onPick=${setPick} hint="Dsmart POS báo đã thu tiền nhưng BRG không ghi nhận được, nên doanh thu trên BRG đang thiếu. Đối chiếu với Dsmart POS. Khi Dsmart POS báo lại thành công, dòng này tự mất."
+      rows=${d.rejects.map((x) => ({ key: x.id, kind: 'reject', id: x.id, code: x.code, tx: x.transactionId, store: st(x), at: x.lastAt, main: html`${x.amount != null && html`<b>${fmt.money(x.amount)}</b> · `}${x.message}`, sub: [ref(x), x.tries > 1 ? `đã báo ${x.tries} lần` : '', x.paidRef && x.error !== 'PAID_MISMATCH' ? `giỏ này đã được thu theo đơn ${x.paidRef}` : ''].filter(Boolean).join(' · ') }))}/>
+    <${IssueGroup} id="is-double" tone="err" title="Có thể thu hai lần" onPick=${setPick} hint="Hai mã giỏ của cùng một lần mua đều đã thu tiền và có mặt hàng trùng nhau. Kiểm tra để hoàn tiền cho khách nếu thu trùng."
+      rows=${d.double.map((x) => ({ key: x.transactionId, kind: 'double', id: x.transactionId, code: x.code, tx: x.transactionId, store: st(x), at: x.at, main: html`<b>${fmt.money(x.posAmount)}</b>, trước đó giỏ ${x.otherCode} đã thu <b>${fmt.money(x.otherAmount)}</b>. Trùng: ${x.items.join(', ')}${x.sameCount > x.items.length ? ` và ${x.sameCount - x.items.length} mặt hàng khác` : ''}`, sub: `${ref(x)}, trước đó đơn ${x.otherRef}` }))}/>
+    <${IssueGroup} id="is-low" tone="err" title="Thu thấp bất thường" onPick=${setPick} hint="Số tiền thu thấp hơn tạm tính từ 30% trở lên và từ 50.000đ trở lên. Có thể do khách trả bớt hàng, khuyến mại lớn, hoặc gõ nhầm."
+      rows=${d.low.map((x) => ({ key: x.transactionId, kind: 'low', id: x.transactionId, code: x.code, tx: x.transactionId, store: st(x), at: x.at, main: html`Thu <b>${fmt.money(x.posAmount)}</b>, tạm tính <b>${fmt.money(x.total)}</b>`, sub: [ref(x), x.cashier ? `thu ngân ${x.cashier}` : '', x.lessQty ? `quầy bớt ${x.lessQty} mặt hàng` : ''].filter(Boolean).join(' · ') }))}/>
+    <${IssueGroup} id="is-unpaid" tone="warn" title="Đã quét ở quầy, chưa báo thanh toán" onPick=${setPick} hint="Thu ngân đã quét giỏ hơn 10 phút nhưng BRG chưa nhận được báo thanh toán. Có thể khách bỏ hàng lại, hoặc Dsmart POS đã thu mà chưa báo sang."
+      rows=${d.unpaid.map((x) => ({ key: x.transactionId, kind: 'unpaid', id: x.transactionId, code: x.code, tx: x.transactionId, store: st(x), at: x.at, pill: html`<${Pill} tone=${UNPAID_VI[x.reason][1]}>${UNPAID_VI[x.reason][0]}<//>`, main: html`${x.itemCount} mặt hàng, tạm tính <b>${fmt.money(x.total)}</b>` }))}/>
+    <div class="small muted">Trong ${d.days} ngày qua có ${fmt.num(d.expired)} giỏ khách đã bấm Thanh toán nhưng để hết hạn mà chưa quét ở quầy.</div>
+    ${pick && html`<${ResolveIssue} item=${pick} onClose=${() => setPick(null)} onDone=${reload}/>`}</div>`;
+}
+
 export function PosOrders({ ctx }) {
   const { storeId, me } = ctx;
   const cfg = cfgOf(ctx.stores, storeId);
@@ -185,23 +229,28 @@ export function PosOrders({ ctx }) {
   const [err, setErr] = useState(null);
   const [upd, setUpd] = useState(null);
   const [rel, setRel] = useState(null);
+  const [iss, setIss] = useState(null);
+  const loadIss = async () => { setIss(await api.get(`/pos/issues?${sq(storeId)}`)); };
   const load = async () => { try { setD(await api.get(`/pos/orders?${sq(storeId)}${status ? `&status=${status}` : ''}`)); setErr(null); setUpd(new Date().toISOString()); } catch (e) { setErr(e); throw e; } };
   usePoll(load, 10000, [storeId, status]);
+  usePoll(loadIss, 60000, [storeId]); // truy vấn nặng hơn, không cần mới từng 10 giây
   const orders = d?.orders || [];
   const differs = orders.filter((o) => o.differs).length;
   const longWait = orders.filter((o) => waitedLong(o.posStatus, o.claimedAt)).length;
+  const issN = iss ? Object.values(iss.counts).reduce((a, b) => a + b, 0) : 0;
   const FILTERS = [['', 'Tất cả'], ['claimed', 'Đã nhận'], ['paid', 'Đã thanh toán'], ['cancelled', 'Đã hủy']];
   return html`<div class="stack-lg"><${PageHead} title="Đơn Dsmart POS" sub=${upd ? `Đơn thu tiền qua phần mềm Dsmart POS · tự cập nhật mỗi 10 giây · lần cuối ${fmt.time(upd)}` : 'Đang tải'}><//>
     <${StoreBar} ...${ctx}/>
     ${!isPos(cfg) && html`<${Banner} tone="info" icon="info" title=${storeId === ALL ? 'Chưa có chi nhánh nào thu tiền qua Dsmart POS' : 'Chi nhánh này chưa thu tiền qua Dsmart POS'}>
       Hiện chi nhánh tự thu trong BRG. Để dùng Dsmart POS: tạo khóa API cho Dsmart POS ở mục Tích hợp, rồi đổi "Thu tiền" sang "Qua Dsmart POS" ở mục Chi nhánh & tính năng${me?.role === 'chain_admin' ? '' : ' (nhờ quản trị chuỗi)'}.
       ${me?.role === 'chain_admin' && html`<div class="row wrap" style="margin-top:8px"><button class="btn sm line" onClick=${() => go('/integrations?tab=dsmart')}>Tới Tích hợp</button><button class="btn sm line" onClick=${() => go('/stores')}>Tới Chi nhánh</button></div>`}<//>`}
+    ${err && !d && html`<${ErrorBox} error=${err} retry=${load}/>`}
+    ${!d && !err && html`<${Loading}/>`}
+    ${d && html`<${Tabs} label="Đơn Dsmart POS" tabs=${[{ id: 'don', label: 'Tất cả đơn', body: html`
     ${differs > 0 && html`<${Banner} tone="err" title=${`${differs} đơn lệch tiền`}>Số tiền Dsmart POS khác tổng BRG. Mở đơn để đối chiếu với Dsmart POS.<//>`}
     ${longWait > 0 && html`<${Banner} title=${`${longWait} đơn chờ lâu`}>Dsmart POS đã nhận giỏ hơn 10 phút mà chưa báo kết quả. Nếu Dsmart POS gặp sự cố, mở đơn hoặc bấm "Nhả giỏ" để thu lại.<//>`}
     <div class="card tight"><div class="toolbar"><div class="chips" role="group" aria-label="Lọc trạng thái">${FILTERS.map(([k, l]) => html`<button key=${k} class=${`chip ${status === k ? 'on' : ''}`} aria-pressed=${status === k} onClick=${() => setStatus(k)}>${l}</button>`)}</div></div></div>
-    ${err && !d && html`<${ErrorBox} error=${err} retry=${load}/>`}
-    ${!d && !err && html`<${Loading}/>`}
-    ${d && (orders.length === 0 ? html`<${Empty} icon="card" title="Chưa có đơn Dsmart POS" text="Đơn sẽ hiện ở đây khi Dsmart POS nhận giỏ hàng của khách."/>` : html`
+    ${(orders.length === 0 ? html`<${Empty} icon="card" title="Chưa có đơn Dsmart POS" text="Đơn sẽ hiện ở đây khi Dsmart POS nhận giỏ hàng của khách."/>` : html`
       <div class="card"><div class="tblwrap"><table class="tbl" id="pos-orders"><thead><tr><th>Giờ nhận</th><th>Mã giỏ</th><th>Mã đơn Dsmart POS</th><th>Trạng thái</th><th class="r">Tổng BRG</th><th class="r">Số tiền Dsmart POS</th><th>Thu ngân / quầy</th><th></th></tr></thead>
         <tbody>${orders.map((o) => {
           const long = waitedLong(o.posStatus, o.claimedAt);
@@ -213,7 +262,7 @@ export function PosOrders({ ctx }) {
             <td>${[o.cashier, o.terminal].filter(Boolean).join(' / ') || html`<span class="muted">–</span>`}</td>
             <td>${long && html`<button class="btn sm danger-line" onClick=${(e) => { e.stopPropagation(); setRel(o); }}>Nhả giỏ</button>`}</td></tr>`;
         })}</tbody></table></div>
-        ${orders.length >= 200 && html`<div class="hint">${storeId === ALL ? 'Chỉ hiện 200 đơn, đơn đang chờ Dsmart POS lên trước. Chọn một chi nhánh để xem thêm.' : 'Chỉ hiện 200 đơn mới nhất.'}</div>`}</div>`)}
+        ${orders.length >= 200 && html`<div class="hint">${storeId === ALL ? 'Chỉ hiện 200 đơn, đơn đang chờ Dsmart POS lên trước. Chọn một chi nhánh để xem thêm.' : 'Chỉ hiện 200 đơn mới nhất.'}</div>`}</div>`)}` }, { id: 'can-xu-ly', label: 'Cần xử lý', count: issN, tone: issN ? 'warn' : '', body: iss ? html`<${PosIssues} d=${iss} showStore=${storeId === ALL} reload=${loadIss}/>` : html`<${Loading}/>` }]}/>`}
     ${rel && html`<${ReleaseDialog} order=${rel} onClose=${() => setRel(null)} onDone=${load}/>`}
   </div>`;
 }

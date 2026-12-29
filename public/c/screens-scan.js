@@ -1,6 +1,6 @@
 // Quét sản phẩm và giỏ hàng: M08 quét, M09 vừa quét, M10 lỗi mã, M11 nhập tay, M12–M15 giỏ hàng.
 import { html, useState, useEffect, useRef, Header, Icon, Scanner, Sheet, Banner, Pill, Spinner, Empty, Confirm, Keypad, go, fmt, toast, useOnline } from '/shared/lib.js';
-import { api, scan, setQty, removeItem, cartView, dismissIssue, makeBasket } from './store.js';
+import { api, scan, setQty, removeItem, cartView, dismissIssue, dismissNotice, refreshSession, flush, makeBasket } from './store.js';
 
 export function Help({ onClose }) {
   return html`<${Sheet} onClose=${onClose}>
@@ -154,7 +154,15 @@ export function ChangesSheet({ changes, onAccept, onBack, busy }) {
     <button class="btn txt" onClick=${onBack}>Quay lại giỏ hàng</button><//>`;
 }
 
+/** Đơn cũ vừa được thu theo mã trước: nói rõ vì sao giỏ ít đi, và cho xem bill. */
+export function PaidNotice({ n }) {
+  if (!n) return null;
+  return html`<${Banner} tone="ok" icon="check" title=${`Đơn ${n.code} đã thanh toán`}>Các mặt hàng đã trả tiền được bỏ khỏi giỏ. Giỏ này chỉ còn mặt hàng chưa trả.
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm line" onClick=${() => go(`/bill/${n.txId}`)}>Xem bill</button><button class="btn sm line" onClick=${dismissNotice}>Đã biết</button></div><//>`;
+}
+
 export function Cart({ s, store }) {
+  useEffect(() => { if (store.basket && navigator.onLine && !s.syncing) flush().then(() => refreshSession()).then(() => flush()).catch(() => {}); }, []); // mã cũ có thể vừa được thu ở quầy
   const cart = cartView(s);
   const online = useOnline();
   const [confirm, setConfirm] = useState(null); // item cần xóa
@@ -171,6 +179,7 @@ export function Cart({ s, store }) {
       right=${s.syncing ? html`<${Spinner} sm/>` : s.queue.length ? html`<${Pill} tone="warn">Chờ đồng bộ<//>` : html`<${Pill} tone="ok"><span class="dot"></span>Đã đồng bộ<//>`}/>
     <div class="page pad-b">
       ${!online && html`<${Banner} icon="wifioff" title="Mất kết nối">Giỏ hàng đã được lưu trên máy. Bạn vẫn quét tiếp được. Hệ thống tự đồng bộ khi có mạng.<//>`}
+      <${PaidNotice} n=${s.notice}/>
       ${s.issues.map((i) => html`<${Banner} tone="err" icon="alert" title=${i.code === 'NOT_FOUND' ? 'Có sản phẩm không có trong hệ thống' : 'Không thêm được một sản phẩm'}>
         <span class="num">Mã ${i.barcode}</span>${i.name ? ` · ${i.name}` : ''}. ${i.message}.<br/><button class="btn sm line" style="margin-top:8px" onClick=${() => dismissIssue(i.id)}>Đã biết</button><//>`)}
       ${cart.items.some((x) => x.noPrice) && html`<${Banner} tone="warn" icon="alert" title=${`${cart.items.filter((x) => x.noPrice).length} mặt hàng chưa tra được giá`}>Hệ thống giá đang bận hoặc chưa có giá của mặt hàng này. Bạn vẫn thanh toán bình thường, thu ngân tính đủ tại quầy.<//>`}

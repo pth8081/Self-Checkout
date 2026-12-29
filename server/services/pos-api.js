@@ -9,9 +9,10 @@ import { config } from '../config.js';
 import { nowIso, bad, notFound, conflict, forbidden, money } from '../util.js';
 import { audit } from './audit.js';
 import { limitsFor } from './limits.js';
-import { getStoreConfig, txView, markExited } from './core.js';
+import { getStoreConfig, txView, markExited, settleLateSession } from './core.js';
 import { sendBillEmailBg } from './bill-email.js';
 import { extraOf, linksOf } from './bill.js';
+import { recordReject, settleRejects } from './pos-issues.js';
 
 export const hashKey = (k) => crypto.createHash('sha256').update(k).digest('hex');
 export function newKey() {
@@ -240,11 +241,12 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
         JSON.stringify({ paidAt: body.paidAt || null, terminal: body.terminal || tx.pos_terminal || null, note: body.note || null }));
     }
     db.prepare(`UPDATE transactions SET status='paid', method=?, paid_at=?, receipt_expires_at=?, extra_due=0, pos_status='paid', pos_amount=?,
-      pos_invoice_no=?, pos_cashier=?, pos_bill_json=?, extra_qty=?, extra_value=?, less_qty=? WHERE id=?`).run(txMethod, ts, exp, amount, invoiceNo, cashier || null, lines ? JSON.stringify(lines) : null, xtra.extraQty, xtra.extraValue, xtra.lessQty, tx.id);
+      pos_invoice_no=?, pos_cashier=?, pos_bill_json=?, extra_qty=?, extra_value=?, less_qty=?, pos_acks=NULL WHERE id=?`).run(txMethod, ts, exp, amount, invoiceNo, cashier || null, lines ? JSON.stringify(lines) : null, xtra.extraQty, xtra.extraValue, xtra.lessQty, tx.id);
     if (!links.transactionUrl) { const t = posLinkConfig(db).transactionUrlTemplate; if (t) links.transactionUrl = t.replace('{posOrderRef}', encodeURIComponent(ref)); } // BRG tự dựng link giao dịch từ mã đơn
     saveLinks(db, tx.id, links);
-    if (!late) db.prepare(`UPDATE scan_sessions SET status='paid', ended_at=? WHERE id=?`).run(ts, tx.session_id); // giỏ đã bị khách sửa: phiên có thể đang giữ giỏ mới, không đụng tới
-    if (late) audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.paid_after_cancel', entity: 'transaction', entityId: tx.id, data: { amount, posOrderRef: ref } });
+    if (!late) db.prepare(`UPDATE scan_sessions SET status='paid', ended_at=? WHERE id=?`).run(ts, tx.session_id);
+    const late2 = late ? settleLateSession(db, tx, ts) : null;
+    if (late) audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.paid_after_cancel', entity: 'transaction', entityId: tx.id, data: { amount, posOrderRef: ref, ...(late2.left ? { left: late2.left } : {}) } });
     if (invoiceNo) {
       const buyer = tx.buyer_json ? JSON.parse(tx.buyer_json) : {};
       db.prepare(`INSERT INTO invoices(transaction_id,type,email,tax_code,company_name,address,status,number,created_at) VALUES(?,?,?,?,?,?,'issued',?,?)`)
@@ -254,7 +256,7 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
       data: { source: 'pos', method: txMethod, payments: pays.length > 1 ? pays : undefined, amount, posOrderRef: ref, invoiceNo, cashier } });
     if (differs) audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.amount_differs', entity: 'transaction', entityId: tx.id, data: { brgTotal: tx.total, posAmount: amount, suspicious: amount < tx.total * 0.5 || (amount > tx.total * 2 + 100000 && !JSON.parse(tx.items_json).some((i) => i.weighed)) /* tạm tính không gồm hàng cân */ } });
     if (tx.guard_skipped) {
-      if (late) db.prepare(`UPDATE transactions SET exit_status='exited', exited_at=?, exited_by='SYSTEM', exited_gate='Không có bảo vệ' WHERE id=?`).run(ts, tx.id);
+      if (late && !late2.settled) db.prepare(`UPDATE transactions SET exit_status='exited', exited_at=?, exited_by='SYSTEM', exited_gate='Không có bảo vệ' WHERE id=?`).run(ts, tx.id);
       else markExited(db, db.prepare('SELECT * FROM transactions WHERE id = ?').get(tx.id), { id: 'SYSTEM' }, 'Không có bảo vệ');
     }
   })();
@@ -302,6 +304,13 @@ export function orderCancelled(ctx, scope, ref, body = {}, storeId) {
 export { txView };
 
 // ====================== Chế độ giỏ QR: Dsmart POS báo theo mã giỏ ======================
+/** Mã điểm hợp lệ của giỏ: mã lúc tạo giỏ (nằm trong mã QR khách đang giữ), hoặc mã hiện tại của cửa hàng nếu quản trị vừa đổi. */
+function matchPoint(db, tx, point) {
+  const now = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id)?.pos_code;
+  const ok = [tx.pos_point, now].find((p) => p && p.toLowerCase() === point.toLowerCase());
+  if (!ok) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
+  return ok;
+}
 /**
  * Dsmart POS không gọi "nhận giỏ" trước (mã QR đã chứa mặt hàng), nên kết quả được báo thẳng theo mã giỏ.
  * `posOrderRef` (mã đơn bên Dsmart POS) bắt buộc và là khóa chống trùng. Chưa thấy giỏ (điện thoại chưa đồng bộ vì mất mạng)
@@ -315,8 +324,7 @@ function basketTx(ctx, scope, code, body) {
   // Mã điểm là khóa bảo vệ: Dsmart POS phải gửi mã điểm của CHÍNH cửa hàng mình, sai thì từ chối ngay.
   const point = String(body.pointCode || '').trim();
   if (!point) throw bad('POINT_REQUIRED', 'pointCode (mã điểm của cửa hàng Dsmart POS đang bán) là bắt buộc');
-  const st = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id);
-  if (!st?.pos_code || st.pos_code.toLowerCase() !== point.toLowerCase()) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
+  matchPoint(db, tx, point);
   const ref = String(body.posOrderRef || '').trim().slice(0, 64);
   if (!ref) throw bad('REF_REQUIRED', 'posOrderRef (mã đơn trên Dsmart POS) là bắt buộc');
   if (tx.pos_order_ref && tx.pos_order_ref !== ref) throw conflict('REF_IN_USE', 'Giỏ này đã gắn với đơn Dsmart POS khác', { posOrderRef: tx.pos_order_ref });
@@ -347,7 +355,21 @@ export function basketInvoice(ctx, scope, code, body = {}) {
   audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.links', entity: 'transaction', entityId: tx.id, data: { invoice: !!links.invoiceUrl, transaction: !!links.transactionUrl } });
   return { ok: true, status: 'paid', ...linksOf(db.prepare('SELECT * FROM transactions WHERE id = ?').get(tx.id)) };
 }
+/** Báo thanh toán theo mã giỏ. Bị từ chối thì vẫn lưu lại, vì tiền có thể đã thu thật ở quầy. */
 export function basketPaid(ctx, scope, code, body = {}) {
+  try {
+    const r = basketPaidRaw(ctx, scope, code, body);
+    settleRejects(ctx, code, body.posOrderRef);
+    return r;
+  } catch (e) {
+    const dupRef = /UNIQUE|duplicate key/i.test(e.message || '');
+    if ((e.status && e.status < 500) || dupRef) {
+      try { recordReject(ctx, scope, code, body, dupRef ? { code: 'REF_IN_USE', message: 'Mã đơn Dsmart POS này đã gắn với giỏ khác' } : e); } catch (x) { console.error('Không lưu được lần báo thanh toán bị từ chối:', x.message); }
+    }
+    throw e;
+  }
+}
+function basketPaidRaw(ctx, scope, code, body) {
   const { ref, storeId, before } = basketByCode(ctx, scope, code, body, true);
   try { return orderPaid(ctx, scope, ref, body, storeId); }
   catch (e) {
@@ -378,10 +400,15 @@ export function basketStatus(ctx, scope, code, query = {}) {
   if (!point) throw bad('POINT_REQUIRED', 'pointCode (mã điểm trong mã QR) là bắt buộc');
   const tx = db.prepare('SELECT * FROM transactions WHERE cart_code = ? ORDER BY created_at DESC LIMIT 1').get(String(code).toUpperCase());
   if (!tx || (scope.storeId && scope.storeId !== tx.store_id)) throw notFound('BASKET_NOT_FOUND', 'Chưa thấy giỏ này. Điện thoại khách có thể đang mất mạng, hãy thử lại sau vài giây'); // giỏ của chi nhánh khác cũng 404: không lộ mã giỏ có thật (giống các lệnh paid, refund, invoice)
-  const st = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id);
-  if (!st?.pos_code || st.pos_code.toLowerCase() !== point.toLowerCase()) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
+  const pointCode = matchPoint(db, tx, point);
+  // Ghi lúc thu ngân quét giỏ lần đầu: sau đó không thấy báo thanh toán thì quản lý biết để kiểm tra. Kết quả trả về cho Dsmart POS không đổi.
+  const at = nowIso();
+  if (tx.status === 'awaiting_counter' && !tx.pos_fetched_at && db.prepare("UPDATE transactions SET pos_fetched_at = ? WHERE id = ? AND pos_fetched_at IS NULL AND status = 'awaiting_counter'").run(at, tx.id).changes) {
+    audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.fetched', entity: 'transaction', entityId: tx.id });
+  }
   const items = JSON.parse(tx.items_json).map((i, n) => ({ idx: n + 1, sku: i.noPrice ? null : i.sku, barcode: i.barcode, name: i.noPrice ? null : i.name, qty: i.qty, unitPrice: i.noPrice ? null : i.kgPrice ?? i.price, priced: !i.noPrice }));
-  return { code: tx.cart_code, pointCode: st.pos_code, transactionId: tx.id, status: tx.status, reason: tx.cancel_reason || undefined, posOrderRef: tx.pos_order_ref,
+  return { code: tx.cart_code, pointCode, transactionId: tx.id, status: tx.status, reason: (tx.cancel_reason !== 'prior_paid' && tx.cancel_reason) || undefined, // prior_paid chỉ dùng nội bộ, hợp đồng với Dsmart POS không có giá trị này
+    posOrderRef: tx.pos_order_ref,
     createdAt: tx.created_at, itemCount: tx.item_count, total: tx.total, items, paidAmount: tx.pos_amount, billStored: !!tx.pos_bill_json };
 }
 
