@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import { getSetting } from '../db.js';
+import { billAt } from '../util.js';
 
 const FONT = new URL('../assets/fonts/', import.meta.url);
 const font = (n) => fs.readFileSync(new URL(n, FONT));
@@ -66,7 +67,7 @@ export function billOf(ctx, tx) {
   const adjustment = posLines ? total - items.reduce((a, l) => a + l.lineTotal, 0) : 0;
   return {
     id: tx.id, code: tx.cart_code, storeName: store?.name || tx.store_id, storeAddress: store?.address || '',
-    paidAt: tx.paid_at, method: tx.method, methodLabel: METHOD[tx.method] || tx.method, cashier: tx.pos_cashier || null,
+    paidAt: billAt(tx), method: tx.method, methodLabel: METHOD[tx.method] || tx.method, cashier: tx.pos_cashier || null,
     refunds, refundTotal, netTotal: total - refundTotal, lines: items, discount: items.reduce((a, l) => a + (l.discount || 0), 0), adjustment, total,
     posOrderRef: tx.pos_order_ref || null, ...linksOf(tx),
     provisional: !posLines // true: chưa có bill thật từ Dsmart POS, đây là tạm tính của BRG

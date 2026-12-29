@@ -2,6 +2,10 @@
 
 Quy tắc đánh số: `chính.phụ`. Số sau chạy từ 0 đến 9, qua 9 thì số trước tăng 1 và số sau về 0 (1.0, 1.1 ... 1.9, 2.0 ... 2.9, 3.0 ...). Tăng bằng `npm run version:bump -- "ghi chú"`.
 
+## 7.4 (2026-12-29)
+
+- Bill và doanh thu tính vào ngày thu ngân quét mã giỏ, kể cả khi Dsmart POS báo thanh toán muộn sang ngày khác
+
 ## 7.3 (2026-12-29)
 
 - Khóa sửa giỏ 5 phút sau khi thu ngân quét mã; ghi rõ doanh thu trên trang Báo cáo là số tham khảo; nhật ký thao tác giữ tối thiểu 24 tháng

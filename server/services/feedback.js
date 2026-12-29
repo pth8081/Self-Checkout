@@ -23,7 +23,7 @@ export function saveFeedback(ctx, tx, body = {}) {
   return { ok: true, already: r.changes === 0 };
 }
 
-/** Điều kiện lọc chung. Tính theo ngày thanh toán (giờ Việt Nam) để số đánh giá và số đơn cùng một tập đơn. */
+/** Điều kiện lọc chung. Tính theo ngày ghi nhận bill (giờ Việt Nam) để số đánh giá và số đơn cùng một tập đơn. */
 function filters(user, query) {
   const from = String(query.from || localDate(new Date(Date.now() - 6 * 86400_000).toISOString()));
   const to = String(query.to || localDate());
@@ -35,7 +35,7 @@ function filters(user, query) {
   else if (query.storeId && query.storeId !== 'all') storeId = String(query.storeId).toUpperCase();
   const age = query.age && query.age !== 'all' ? String(query.age) : null;
   if (age && !LABEL[age]) throw bad('BAD_AGE_GROUP', 'Nhóm tuổi không hợp lệ');
-  const day = sqlLocalDate('t.paid_at');
+  const day = sqlLocalDate('COALESCE(t.bill_at, t.paid_at)');
   const base = [`t.paid_at IS NOT NULL AND ${day} >= ? AND ${day} <= ?`], baseArgs = [from, to];
   if (storeId) { base.push('t.store_id = ?'); baseArgs.push(storeId); }
   const fb = [...base, 't.fb_at IS NOT NULL'], fbArgs = [...baseArgs];
