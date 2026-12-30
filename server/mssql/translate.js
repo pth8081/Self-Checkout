@@ -141,11 +141,11 @@ const WIDTH = { email: 320 };
  * Chuyển lược đồ SQLite (SCHEMA + MIGRATIONS + các lệnh tạo chỉ mục) sang danh sách lệnh T-SQL.
  * Cột nằm trong khóa chính, UNIQUE, chỉ mục hoặc khóa ngoại dùng NVARCHAR(128) (giới hạn khóa của SQL Server), cột khác NVARCHAR(MAX).
  */
-export function schemaToTsql(schema, migrations, extraIndexes = []) {
+export function schemaToTsql(schema, migrations, extraIndexes = [], perfIndexes = []) {
   const stmts = statements(schema.replace(/^\s*--.*$/gm, ''));
   const keyCols = new Set();
   const addKeys = (list) => list.split(',').map((c) => c.trim().replace(/\s+(ASC|DESC)$/i, '').toLowerCase()).forEach((c) => keyCols.add(c));
-  for (const st of [...stmts, ...extraIndexes]) {
+  for (const st of [...stmts, ...extraIndexes, ...perfIndexes]) {
     let m = /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+ON\s+\w+\s*\(([^)]*)\)/i.exec(st);
     if (m) addKeys(m[1]);
   }
@@ -197,6 +197,26 @@ export function schemaToTsql(schema, migrations, extraIndexes = []) {
     if (m) out.push(indexSql(m[1], m[2], m[3], m[4], m[5]));
   }
   return out;
+}
+
+/**
+ * Chỉ mục tăng tốc. CSDL tạo từ bản cũ để các cột này là NVARCHAR(MAX), không lập chỉ mục được: thu về NVARCHAR(128) trước (giữ nguyên NULL/NOT NULL và giá trị mặc định).
+ * Có giá trị dài hơn 128 ký tự thì SQL Server từ chối đổi, dữ liệu giữ nguyên và lệnh báo lỗi (bên gọi chỉ cảnh báo).
+ */
+export function perfIndexesToTsql(list) {
+  return list.map((st) => {
+    const m = /^CREATE\s+(UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+(\w+)\s*\(([^)]*)\)([\s\S]*)$/i.exec(st);
+    const shrink = m[4].split(',').map((c) => c.trim()).map((c) => `IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'${m[3]}') AND name = N'${c}' AND max_length = -1)
+      BEGIN
+        DECLARE @${c}_dc sysname, @${c}_def nvarchar(max), @${c}_sql nvarchar(max);
+        SELECT @${c}_dc = d.name, @${c}_def = d.definition FROM sys.default_constraints d JOIN sys.columns k ON k.object_id = d.parent_object_id AND k.column_id = d.parent_column_id WHERE d.parent_object_id = OBJECT_ID(N'${m[3]}') AND k.name = N'${c}';
+        SET @${c}_sql = CASE WHEN @${c}_dc IS NULL THEN N'' ELSE N'ALTER TABLE ${m[3]} DROP CONSTRAINT ' + QUOTENAME(@${c}_dc) + N'; ' END
+          + N'ALTER TABLE ${m[3]} ALTER COLUMN ${q(c)} NVARCHAR(${KEY_WIDTH}) ' + CASE WHEN COLUMNPROPERTY(OBJECT_ID(N'${m[3]}'), N'${c}', 'AllowsNull') = 1 THEN N'NULL' ELSE N'NOT NULL' END
+          + CASE WHEN @${c}_dc IS NULL THEN N'' ELSE N'; ALTER TABLE ${m[3]} ADD CONSTRAINT ' + QUOTENAME(@${c}_dc) + N' DEFAULT ' + @${c}_def + N' FOR ${q(c)}' END;
+        SET XACT_ABORT ON; BEGIN TRANSACTION; EXEC sp_executesql @${c}_sql; COMMIT TRANSACTION; SET XACT_ABORT OFF;
+      END;`);
+    return `${shrink.join(' ')} ${indexSql(m[1], m[2], m[3], m[4], m[5])}`;
+  });
 }
 
 function indexSql(unique, name, table, cols, tail) {

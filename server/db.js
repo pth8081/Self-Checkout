@@ -195,6 +195,23 @@ export const EXTRA_INDEXES = [
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_store_pos_ref ON transactions(store_id, pos_order_ref) WHERE pos_order_ref IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS idx_sessions_root ON scan_sessions(root_id)' // tìm các phiên tách ra từ cùng một lần mua (services/pos-issues.js)
 ];
+/** Chỉ mục để API của Dsmart POS và các trang tự tải lại không phải đọc cả bảng khi dữ liệu lớn. Tạo không được thì chỉ cảnh báo, máy chủ vẫn chạy (chậm hơn). */
+export const PERF_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS idx_tx_code ON transactions(cart_code)', // Dsmart POS tra theo mã giỏ, không kèm chi nhánh
+  'CREATE INDEX IF NOT EXISTS idx_pay_tx ON payments(transaction_id)',
+  'CREATE INDEX IF NOT EXISTS idx_pay_time ON payments(collected_at)',
+  'CREATE INDEX IF NOT EXISTS idx_sessions_status ON scan_sessions(status)', // dọn giỏ bỏ quên mỗi phút
+  'CREATE INDEX IF NOT EXISTS idx_tx_status_paid ON transactions(status, paid_at)', // trang Hôm nay, Báo cáo, Cần xử lý
+  'CREATE INDEX IF NOT EXISTS idx_tx_store_status_paid ON transactions(store_id, status, paid_at)',
+  'CREATE INDEX IF NOT EXISTS idx_tx_created ON transactions(created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_tx_store_created ON transactions(store_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_tx_paid ON transactions(paid_at)',
+  'CREATE INDEX IF NOT EXISTS idx_tx_bill ON transactions(bill_at) WHERE bill_at IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS idx_tx_fetched ON transactions(pos_fetched_at) WHERE pos_fetched_at IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS idx_tx_pos_status ON transactions(pos_status)',
+  'CREATE INDEX IF NOT EXISTS idx_tx_exit ON transactions(exit_status)'
+];
+const perfWarn = (e) => console.warn('[CẢNH BÁO] Chưa tạo được chỉ mục tăng tốc, máy chủ vẫn chạy nhưng có thể chậm:', e.message);
 function migrate(db) {
   for (const [table, col, def] of MIGRATIONS) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
@@ -210,7 +227,7 @@ function migrate(db) {
 
 /** Mở CSDL: chuỗi (đường dẫn file hoặc ':memory:') là SQLite; đối tượng { driver: 'mssql', ... } là SQL Server. */
 export function openDb(file) {
-  if (file && typeof file === 'object' && file.driver === 'mssql') return openMssql(file, { schema: SCHEMA, migrations: MIGRATIONS, extraIndexes: EXTRA_INDEXES });
+  if (file && typeof file === 'object' && file.driver === 'mssql') return openMssql(file, { schema: SCHEMA, migrations: MIGRATIONS, extraIndexes: EXTRA_INDEXES, perfIndexes: PERF_INDEXES, perfWarn });
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
@@ -218,6 +235,8 @@ export function openDb(file) {
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
   migrate(db);
+  for (const st of PERF_INDEXES) { try { db.exec(st); } catch (e) { perfWarn(e); } }
+  try { db.pragma('analysis_limit = 1000'); db.exec('ANALYZE'); } catch (e) { perfWarn(e); } // thống kê để SQLite chọn đúng chỉ mục (lấy mẫu nên nhanh)
   // Mọi giao dịch CSDL bắt đầu bằng khóa ghi (BEGIN IMMEDIATE). Giao dịch "trì hoãn" mặc định đọc trước rồi mới xin khóa ghi,
   // nên khi có tiến trình khác vừa ghi xong sẽ báo "database is locked" ngay, không chờ busy_timeout.
   const txn = db.transaction.bind(db);

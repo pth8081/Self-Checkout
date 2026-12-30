@@ -210,7 +210,7 @@ export function orderPaid(ctx, scope, ref, body = {}, storeId) {
   // Khách có thể sửa giỏ (giỏ bị hủy phía điện thoại) trong lúc Dsmart POS đã quét mã QR cũ và thu tiền. Tiền đã thu là thật nên vẫn ghi nhận.
   // Chỉ từ chối khi chính Dsmart POS đã hủy đơn này hoặc đơn đã bị hủy sau thanh toán.
   // Giỏ bị khách sửa hoặc quản trị "nhả giỏ" trong lúc thu ngân đã thu tiền: tiền thu là thật nên vẫn ghi nhận. Chỉ từ chối khi chính Dsmart POS đã hủy.
-  const released = tx.status === 'cancelled' && !!db.prepare("SELECT 1 FROM audit_events WHERE entity_id = ? AND action = 'pos.released'").get(tx.id);
+  const released = tx.status === 'cancelled' && !!db.prepare("SELECT 1 FROM audit_events WHERE entity = 'transaction' AND entity_id = ? AND action = 'pos.released'").get(tx.id);
   const late = tx.status === 'cancelled' && tx.method === 'basket' && (tx.pos_status !== 'cancelled' || released);
   if (tx.status === 'voided' || (tx.status === 'cancelled' && !late)) throw conflict('ORDER_CANCELLED', 'Đơn này đã bị hủy');
   if (!late && !['awaiting_counter', 'handed_off'].includes(tx.status)) throw conflict('NOT_PAYABLE', 'Đơn không ở trạng thái chờ thanh toán');
@@ -312,10 +312,10 @@ export { txView };
 // ====================== Chế độ giỏ QR: Dsmart POS báo theo mã giỏ ======================
 /** Mã điểm hợp lệ của giỏ: mã lúc tạo giỏ (nằm trong mã QR khách đang giữ), hoặc mã hiện tại của cửa hàng nếu quản trị vừa đổi. */
 function matchPoint(db, tx, point) {
+  if (tx.pos_point && tx.pos_point.toLowerCase() === point.toLowerCase()) return tx.pos_point;
   const now = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id)?.pos_code;
-  const ok = [tx.pos_point, now].find((p) => p && p.toLowerCase() === point.toLowerCase());
-  if (!ok) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
-  return ok;
+  if (!now || now.toLowerCase() !== point.toLowerCase()) throw conflict('POINT_MISMATCH', 'Mã điểm không khớp với cửa hàng của giỏ này. Không thanh toán');
+  return now;
 }
 /**
  * Dsmart POS không gọi "nhận giỏ" trước (mã QR đã chứa mặt hàng), nên kết quả được báo thẳng theo mã giỏ.
@@ -409,10 +409,10 @@ export function basketStatus(ctx, scope, code, query = {}) {
   const pointCode = matchPoint(db, tx, point);
   // Ghi lúc thu ngân quét giỏ lần đầu: sau đó không thấy báo thanh toán thì quản lý biết để kiểm tra. Kết quả trả về cho Dsmart POS không đổi.
   const at = nowIso();
-  if (tx.status === 'awaiting_counter' && !tx.pos_fetched_at && db.prepare("UPDATE transactions SET pos_fetched_at = ? WHERE id = ? AND pos_fetched_at IS NULL AND status = 'awaiting_counter'").run(at, tx.id).changes) {
+  // pos_seen_at: lần quét gần nhất, khóa sửa giỏ trên điện thoại trong ít phút.
+  if (tx.status === 'awaiting_counter' && db.prepare("UPDATE transactions SET pos_seen_at = ?, pos_fetched_at = COALESCE(pos_fetched_at, ?) WHERE id = ? AND status = 'awaiting_counter'").run(at, at, tx.id).changes && !tx.pos_fetched_at) {
     audit(db, { storeId: tx.store_id, actorType: 'system', actorId: `Dsmart POS:${scope.name}`, action: 'pos.fetched', entity: 'transaction', entityId: tx.id });
   }
-  if (tx.status === 'awaiting_counter') db.prepare("UPDATE transactions SET pos_seen_at = ? WHERE id = ? AND status = 'awaiting_counter'").run(at, tx.id); // khóa sửa giỏ trên điện thoại trong ít phút
   const items = JSON.parse(tx.items_json).map((i, n) => ({ idx: n + 1, sku: i.noPrice ? null : i.sku, barcode: i.barcode, name: i.noPrice ? null : i.name, qty: i.qty, unitPrice: i.noPrice ? null : i.kgPrice ?? i.price, priced: !i.noPrice }));
   return { code: tx.cart_code, pointCode, transactionId: tx.id, status: tx.status, reason: (tx.cancel_reason !== 'prior_paid' && tx.cancel_reason) || undefined, // prior_paid chỉ dùng nội bộ, hợp đồng với Dsmart POS không có giá trị này
     posOrderRef: tx.pos_order_ref,

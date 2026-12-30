@@ -1,8 +1,8 @@
 // CSDL SQL Server với cùng cách gọi như better-sqlite3 (prepare/get/all/run/transaction/exec), để mã ứng dụng không phải đổi.
-import { toTsql, schemaToTsql } from './translate.js';
+import { toTsql, schemaToTsql, perfIndexesToTsql } from './translate.js';
 import { createBridge } from './bridge.js';
 
-export function openMssql(cfg, { schema, migrations, extraIndexes }) {
+export function openMssql(cfg, { schema, migrations, extraIndexes, perfIndexes = [], perfWarn = () => {} }) {
   const bridge = createBridge(cfg);
   const cache = new Map();
   const tr = (sql) => { let t = cache.get(sql); if (!t) { t = toTsql(sql); cache.set(sql, t); } return t; };
@@ -37,14 +37,12 @@ export function openMssql(cfg, { schema, migrations, extraIndexes }) {
         depth++;
         try {
           const r = fn(...a);
-          depth--;
           if (outer) bridge.call('COMMIT TRANSACTION');
           return r;
         } catch (e) {
-          depth--;
           try { bridge.call(outer ? 'IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION' : `ROLLBACK TRANSACTION ${name}`); } catch { /* kết nối đã mất */ }
           throw e;
-        }
+        } finally { depth--; } // giảm đúng một lần, kể cả khi chính lệnh COMMIT lỗi
       };
       f.immediate = f; f.deferred = f; f.exclusive = f;
       return f;
@@ -56,7 +54,13 @@ export function openMssql(cfg, { schema, migrations, extraIndexes }) {
         SET @s = N''; SELECT @s += N'DROP TABLE ' + QUOTENAME(name) + N';' FROM sys.tables; EXEC sp_executesql @s;`);
       db.init();
     },
-    init() { for (const stmt of schemaToTsql(schema, migrations, extraIndexes)) bridge.call(stmt); }
+    init() {
+      for (const stmt of schemaToTsql(schema, migrations, extraIndexes, perfIndexes)) bridge.call(stmt);
+      for (const stmt of perfIndexesToTsql(perfIndexes)) { try { bridge.call(stmt, [], false, 600); } catch (e) {
+        try { bridge.call('IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SET XACT_ABORT OFF'); } catch { /* kết nối đã mất, kết nối mới có thiết lập mặc định */ }
+        perfWarn(e);
+      } }
+    }
   };
   db.init();
   return db;

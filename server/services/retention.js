@@ -39,6 +39,9 @@ export function validateRetention(b) {
 const monthsAgo = (now, m) => { const d = new Date(now); d.setUTCMonth(d.getUTCMonth() - m); return d.toISOString(); };
 const daysAgo = (now, n) => new Date(now - n * 86400_000).toISOString();
 
+/** Chia danh sách mã thành lô 500: ít câu lệnh hơn đi từng dòng, mà mỗi câu vẫn ngắn nên không chạm thời gian chờ của SQL Server. */
+function* batches(ids) { for (let i = 0; i < ids.length; i += 500) { const part = ids.slice(i, i + 500); yield [part, part.map(() => '?').join(',')]; } }
+
 /** Chạy một lượt dọn. An toàn khi chạy nhiều lần. Trả số dòng đã xử lý theo từng loại. */
 export function runRetention(ctx, now = Date.now()) {
   const { db } = ctx;
@@ -49,10 +52,11 @@ export function runRetention(ctx, now = Date.now()) {
       const cut = monthsAgo(now, cfg.piiMonths);
       const ids = db.prepare(`SELECT id FROM transactions WHERE status IN ${FINAL} AND pii_purged_at IS NULL AND COALESCE(paid_at, created_at) < ?
         AND (buyer_json IS NOT NULL OR bill_email IS NOT NULL OR bill_email_error IS NOT NULL OR fb_comment IS NOT NULL OR device_id != '-')`).all(cut).map((r) => r.id);
-      const upTx = db.prepare(`UPDATE transactions SET buyer_json = NULL, bill_email = NULL, bill_email_error = NULL, fb_comment = NULL, device_id = '-', pii_purged_at = ? WHERE id = ?`);
-      const upInv = db.prepare(`UPDATE invoices SET email = NULL, tax_code = NULL, company_name = NULL, address = NULL WHERE transaction_id = ? AND (email IS NOT NULL OR tax_code IS NOT NULL OR company_name IS NOT NULL OR address IS NOT NULL)`);
       const at = nowIso();
-      for (const id of ids) { upTx.run(at, id); done.invoices += upInv.run(id).changes; }
+      for (const [part, marks] of batches(ids)) {
+        done.invoices += db.prepare(`UPDATE invoices SET email = NULL, tax_code = NULL, company_name = NULL, address = NULL WHERE transaction_id IN (${marks}) AND (email IS NOT NULL OR tax_code IS NOT NULL OR company_name IS NOT NULL OR address IS NOT NULL)`).run(...part).changes;
+        db.prepare(`UPDATE transactions SET buyer_json = NULL, bill_email = NULL, bill_email_error = NULL, fb_comment = NULL, device_id = '-', pii_purged_at = ? WHERE id IN (${marks})`).run(at, ...part);
+      }
       done.piiTransactions = ids.length;
       done.deviceEmails = db.prepare('DELETE FROM device_emails WHERE verified_at < ?').run(cut).changes;
     }
@@ -62,10 +66,13 @@ export function runRetention(ctx, now = Date.now()) {
       done.logs += db.prepare('DELETE FROM scan_events WHERE ts < ?').run(cut).changes;
       done.logs += db.prepare('DELETE FROM gate_scans WHERE ts < ?').run(cut).changes;
       // Phiên đã kết thúc từ lâu: bỏ chi tiết giỏ và hàng chờ đồng bộ. Hàng đã mua vẫn nằm trong đơn (items_json) và bill.
-      const old = db.prepare(`SELECT id FROM scan_sessions WHERE status NOT IN ('active','locked') AND COALESCE(ended_at, last_activity) < ?`).all(cut).map((r) => r.id);
-      const dc = db.prepare('DELETE FROM cart_items WHERE session_id = ?'), dp = db.prepare('DELETE FROM processed_ops WHERE session_id = ?');
-      for (const id of old) { dc.run(id); dp.run(id); }
-      done.sessions = old.length;
+      const cleaned = new Set(); // chỉ đếm phiên còn chi tiết để xóa
+      for (const t of ['cart_items', 'processed_ops']) {
+        const ids = db.prepare(`SELECT DISTINCT d.session_id FROM ${t} d JOIN scan_sessions s ON s.id = d.session_id WHERE s.status NOT IN ('active','locked') AND COALESCE(s.ended_at, s.last_activity) < ?`).all(cut).map((r) => r.session_id);
+        for (const [part, marks] of batches(ids)) db.prepare(`DELETE FROM ${t} WHERE session_id IN (${marks})`).run(...part);
+        ids.forEach((id) => cleaned.add(id));
+      }
+      done.sessions = cleaned.size;
     }
     if (cfg.auditMonths > 0) {
       const cut = monthsAgo(now, cfg.auditMonths);

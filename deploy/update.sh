@@ -43,7 +43,7 @@ pm2 restart brg-self-checkout --update-env
 PORT_=$(env_ PORT); PORT_=${PORT_:-3000}
 WANT_=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')") # ví dụ 6.3
 HEALTH_=""
-for _ in $(seq 1 15); do # chờ tối đa khoảng 30 giây (SQL Server ở xa thì khởi động lâu hơn)
+for _ in $(seq 1 90); do # chờ tối đa khoảng 3 phút (lần đầu lên bản 7.5 còn tạo chỉ mục trên dữ liệu cũ)
   sleep 2
   HEALTH_=$(curl -fsS -m 5 "http://127.0.0.1:${PORT_}/api/health" 2>/dev/null) && break || HEALTH_=""
 done
