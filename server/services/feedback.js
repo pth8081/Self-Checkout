@@ -1,5 +1,5 @@
 // Khảo sát hài lòng sau thanh toán: khách trả lời một lần cho mỗi đơn, quản trị xem báo cáo theo chi nhánh và nhóm tuổi.
-import { bad, conflict, localDate, nowIso, sqlLocalDate } from '../util.js';
+import { bad, conflict, localDate, nowIso, dayRange, billBetween } from '../util.js';
 
 /** Nhóm tuổi [mã lưu, nhãn hiển thị]. Phải khớp với AGES ở public/c/survey.js. */
 export const AGE_GROUPS = [['10-24', '10–24'], ['25-39', '25–39'], ['40-54', '40–54'], ['55-65', '55–65'], ['65+', 'Trên 65']];
@@ -27,7 +27,7 @@ export function saveFeedback(ctx, tx, body = {}) {
 function filters(user, query) {
   const from = String(query.from || localDate(new Date(Date.now() - 6 * 86400_000).toISOString()));
   const to = String(query.to || localDate());
-  const okDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+  const okDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
   if (!okDate(from) || !okDate(to) || from > to) throw bad('BAD_RANGE', 'Khoảng ngày không hợp lệ');
   if ((new Date(to) - new Date(from)) / 86400_000 > 92) throw bad('RANGE_TOO_LONG', 'Chọn tối đa 93 ngày');
   let storeId = null;
@@ -35,8 +35,8 @@ function filters(user, query) {
   else if (query.storeId && query.storeId !== 'all') storeId = String(query.storeId).toUpperCase();
   const age = query.age && query.age !== 'all' ? String(query.age) : null;
   if (age && !LABEL[age]) throw bad('BAD_AGE_GROUP', 'Nhóm tuổi không hợp lệ');
-  const day = sqlLocalDate('COALESCE(t.bill_at, t.paid_at)');
-  const base = [`t.paid_at IS NOT NULL AND ${day} >= ? AND ${day} <= ?`], baseArgs = [from, to];
+  const r = dayRange(from, to);
+  const base = [billBetween('t.')], baseArgs = [...r, ...r];
   if (storeId) { base.push('t.store_id = ?'); baseArgs.push(storeId); }
   const fb = [...base, 't.fb_at IS NOT NULL'], fbArgs = [...baseArgs];
   if (age === 'none') fb.push('t.fb_age IS NULL');

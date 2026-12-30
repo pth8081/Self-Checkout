@@ -17,6 +17,7 @@ async function connect() {
       server: cfg.server, port: cfg.port, user: cfg.user, password: cfg.password, database: cfg.database,
       pool: { min: 1, max: 1, idleTimeoutMillis: 2147483647 },
       requestTimeout: (cfg.requestTimeoutSec || 30) * 1000, connectionTimeout: (cfg.connectTimeoutSec || 15) * 1000,
+      validateConnection: 'socket', // mặc định thư viện chạy thêm SELECT 1 trước MỖI câu lệnh, làm mọi thao tác chậm gấp đôi
       options: { encrypt: cfg.encrypt !== false, trustServerCertificate: !!cfg.trustServerCertificate, enableArithAbort: true, useUTC: true, appName: 'BRG Scan & Checkout' }
     });
     p.on('error', () => { pool = null; });
@@ -37,7 +38,7 @@ const bind = (req, v, name) => {
   if (typeof v === 'bigint') return req.input(name, sql.BigInt, v);
   if (v instanceof Uint8Array) return req.input(name, sql.VarBinary(sql.MAX), Buffer.from(v));
   const s = String(v);
-  return req.input(name, s.length > 4000 ? sql.NVarChar(sql.MAX) : sql.NVarChar(Math.max(1, s.length)), s);
+  return req.input(name, s.length > 4000 ? sql.NVarChar(sql.MAX) : sql.NVarChar(s.length > 128 ? 4000 : 128), s); // độ dài cố định để SQL Server dùng lại kế hoạch chạy, không biên dịch lại theo từng độ dài
 };
 
 /** BIGINT/DECIMAL trả về dạng chuỗi: đổi thành số (số tiền VND nằm trong giới hạn an toàn của JavaScript). */
@@ -51,7 +52,7 @@ function fixRows(rs) {
 
 async function run(msg) {
   const p = await connect();
-  const req = p.request();
+  const req = msg.timeoutSec ? new sql.Request(p, { requestTimeout: msg.timeoutSec * 1000 }) : p.request();
   (msg.params || []).forEach((v, i) => bind(req, v, `p${i + 1}`));
   // Lô không tham số chạy bằng batch (BEGIN/COMMIT qua sp_executesql bị báo lỗi 266 về số lượng giao dịch)
   const r = (msg.params || []).length ? await req.query(msg.text) : await req.batch(msg.text);
@@ -70,7 +71,11 @@ parentPort.on('message', async (msg) => {
   let res;
   try { res = { ok: true, ...(await run(msg)) }; }
   catch (e) {
-    if (['ECONNCLOSED', 'ESOCKET', 'ETIMEOUT', 'ECONNRESET'].includes(e.code)) pool = null;
+    if (['ECONNCLOSED', 'ESOCKET', 'ETIMEOUT', 'ECONNRESET'].includes(e.code) && pool) {
+      // Đóng hẳn kết nối cũ: bỏ lơ thì giao dịch dở dang của nó vẫn mở và giữ khóa, lần ghi sau vào cùng dòng sẽ bị treo.
+      const old = pool; pool = null;
+      await Promise.race([old.close().catch(() => {}), new Promise((r) => { setTimeout(r, 2000); })]);
+    }
     res = { ok: false, error: { message: e.message, code: e.code, number: e.number ?? e.originalError?.info?.number, state: e.state } };
   }
   port.postMessage(res);

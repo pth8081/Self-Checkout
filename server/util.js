@@ -17,6 +17,13 @@ export function localDate(iso = nowIso()) {
 
 /** Ngày ghi nhận bill của một đơn (cột bill_at có thể NULL). */
 export const billAt = (tx) => tx.bill_at || tx.paid_at;
+/** Khoảng giờ UTC [từ, đến) của các ngày Việt Nam from..to. So trực tiếp với cột thời gian để CSDL dùng được chỉ mục (sqlLocalDate thì phải đọc cả bảng). */
+export const dayRange = (from, to = from) => {
+  const at = (d, add) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(`${d}T00:00:00.000Z`) : NaN; return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== d ? '' : new Date(t - config.tzOffsetHours * 3600_000 + add * 86400_000).toISOString(); };
+  return [at(from, 0), at(to, 1)];
+};
+/** Điều kiện "ngày ghi nhận bill nằm trong khoảng" (bill_at, không có thì paid_at). Tham số: [...r, ...r] với r = dayRange(...). */
+export const billBetween = (p = '') => `((${p}bill_at IS NULL AND ${p}paid_at >= ? AND ${p}paid_at < ?) OR (${p}bill_at >= ? AND ${p}bill_at < ?))`;
 /** Biểu thức SQLite đổi cột thời gian UTC sang ngày giờ Việt Nam. */
 export const sqlLocalDate = (col) => `date(${col}, '+${config.tzOffsetHours} hours')`;
 

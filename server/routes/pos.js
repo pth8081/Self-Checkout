@@ -18,7 +18,8 @@ export default async function posRoutes(app) {
       if (old) { try { recordKeyReject(ctx, old, req.params.code, req.body || {}); } catch (x) { console.error('Không lưu được lần báo thanh toán bị từ chối:', x.message); } }
     }
     if (!row) throw unauthorized('BAD_API_KEY', 'Khóa API không đúng hoặc đã bị thu hồi');
-    db.prepare('UPDATE integration_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), row.id);
+    const at = nowIso(); // chỉ để xem "Dùng gần nhất": ghi tối đa mỗi phút một lần, không ghi CSDL ở mọi lần gọi
+    if (!row.last_used_at || Date.parse(at) - Date.parse(row.last_used_at) >= 60_000) db.prepare('UPDATE integration_keys SET last_used_at = ? WHERE id = ?').run(at, row.id);
     req.scope = { keyId: row.id, name: row.name, storeId: row.store_id };
   });
 

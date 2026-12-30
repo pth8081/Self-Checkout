@@ -8,7 +8,7 @@ import { priceConfig, savePriceConfig, callPriceApi } from '../services/price-ap
 import { retentionConfig, validateRetention, runRetention, RETENTION_KEY, RETENTION_DEFAULTS } from '../services/retention.js';
 import { publicSettings, saveSettings, SECURE_MODES, TLS_MODES, explainMailError } from '../services/mailer.js';
 import { cartDiffOf } from '../services/bill.js';
-import { HttpError, bad, notFound, forbidden, conflict, nowIso, localDate, billAt, sqlLocalDate, money, normCode, unauthorized, isEmail } from '../util.js';
+import { HttpError, bad, notFound, forbidden, conflict, nowIso, localDate, billAt, sqlLocalDate, dayRange, money, normCode, unauthorized, isEmail } from '../util.js';
 import { authenticate, sign, verify, hashSecret, verifySecret, checkLocked, recordFail, recordOk, isManager, cleanUsername, usernameTaken, securityPolicy, burnScrypt, checkTotp, sealTotp, revokeSessions } from '../auth.js';
 import { newCaptcha, checkCaptcha } from '../services/captcha.js';
 import { registrationOptions, verifyRegistration, authenticationOptions, verifyAuthentication } from '../services/webauthn.js';
@@ -16,7 +16,7 @@ import { verifyTotp, matchTotpStep, randomSecret, otpauthUri } from '../services
 import { feedbackReport, feedbackCsv, feedbackOf } from '../services/feedback.js';
 import { audit } from '../services/audit.js';
 import { retryPendingInvoices } from '../services/invoice.js';
-import { getStoreConfig, txView, voidTransaction, resolveHeld, shiftStats, markExited } from '../services/core.js';
+import { getStoreConfig, txView, txViews, voidTransaction, resolveHeld, shiftStats, markExited } from '../services/core.js';
 import { priceStatus } from '../services/price-api.js';
 import { limitsConfig, saveGlobal, saveStore } from '../services/limits.js';
 import { storeQrPdf } from '../services/qr-pdf.js';
@@ -206,17 +206,19 @@ export default async function adminRoutes(app) {
     // ---------------- Thống kê dùng chung ----------------
     const dayStats = (storeId, date) => {
       const w = storeId ? 'AND p.store_id = ?' : '';
-      const a = storeId ? [date, storeId] : [date];
+      const r = dayRange(date);
+      const a = storeId ? [...r, storeId] : r;
       const p = db.prepare(`SELECT COUNT(DISTINCT CASE WHEN kind='main' THEN transaction_id END) tx, COALESCE(SUM(amount),0) revenue,
         COALESCE(SUM(CASE WHEN method='cash' THEN amount END),0) cash, COALESCE(SUM(CASE WHEN method='qr_transfer' THEN amount END),0) transfer,
         COALESCE(SUM(CASE WHEN method NOT IN ('cash','qr_transfer') THEN amount END),0) other
-        FROM payments p WHERE voided_at IS NULL AND ${sqlLocalDate('collected_at')} = ? ${w}`).get(...a);
+        FROM payments p WHERE voided_at IS NULL AND collected_at >= ? AND collected_at < ? ${w}`).get(...a);
       const w2 = storeId ? 'AND store_id = ?' : '';
-      const c = db.prepare(`SELECT COUNT(*) checks, COALESCE(SUM(CASE WHEN result='mismatch' THEN 1 ELSE 0 END),0) mismatches FROM exit_checks WHERE ${sqlLocalDate('created_at')} = ? ${w2}`).get(...a);
+      const c = db.prepare(`SELECT COUNT(*) checks, COALESCE(SUM(CASE WHEN result='mismatch' THEN 1 ELSE 0 END),0) mismatches FROM exit_checks WHERE created_at >= ? AND created_at < ? ${w2}`).get(...a);
       // Hàng thu ngân thêm ở quầy so với giỏ khách quét (khách lấy mà chưa quét) và khách bớt
       const x = db.prepare(`SELECT COUNT(CASE WHEN extra_qty > 0 THEN 1 END) extraTx, COALESCE(SUM(extra_qty),0) extraQty, COALESCE(SUM(extra_value),0) extraValue, COUNT(CASE WHEN less_qty > 0 THEN 1 END) lessTx,
         COUNT(CASE WHEN pos_bill_json IS NOT NULL THEN 1 END) lineTx
-        FROM transactions WHERE status = 'paid' AND ${sqlLocalDate('COALESCE(bill_at, paid_at)')} = ? ${w2}`).get(...a);
+        FROM (SELECT extra_qty, extra_value, less_qty, pos_bill_json FROM transactions WHERE status = 'paid' AND paid_at >= ? AND paid_at < ? AND bill_at IS NULL ${w2}
+          UNION ALL SELECT extra_qty, extra_value, less_qty, pos_bill_json FROM transactions WHERE status = 'paid' AND bill_at >= ? AND bill_at < ? ${w2}) t`).get(...a, ...a);
       return { ...p, checks: c.checks, mismatches: c.mismatches, extraTx: x.extraTx, extraQty: x.extraQty, extraValue: x.extraValue, lessTx: x.lessTx, lineTx: x.lineTx }; // lineTx: số đơn Dsmart POS có gửi danh sách hàng, chỉ các đơn này mới biết có hàng thêm hay không
     };
     /** Khóa API còn dùng được ở chi nhánh (khóa riêng của chi nhánh hoặc khóa toàn chuỗi). */
@@ -248,7 +250,7 @@ export default async function adminRoutes(app) {
       const days = [];
       for (let i = 6; i >= 0; i--) {
         const d = localDate(new Date(new Date(`${date}T12:00:00Z`).getTime() - i * 86400_000).toISOString());
-        days.push({ date: d, revenue: dayStats(null, d).revenue });
+        days.push({ date: d, revenue: d === date ? total.revenue : dayStats(null, d).revenue });
       }
       const stores = db.prepare('SELECT s.*, c.pos_stale_minutes stale, c.checkout_mode mode FROM stores s JOIN store_config c ON c.store_id = s.id ORDER BY s.name').all().map((st) => {
         const d = dayStats(st.id, date); const lag = lagMinutes(st.id);
@@ -700,8 +702,9 @@ export default async function adminRoutes(app) {
       if (req.query.status) { where.push('pos_status = ?'); args.push(String(req.query.status)); }
       if (req.query.differs) where.push(DIFFERS_SQL);
       // Toàn chuỗi có nhiều đơn: đơn đang chờ Dsmart POS lên trước để không bị rơi khỏi 200 dòng.
-      const first = sc.all ? "CASE WHEN pos_status = 'claimed' THEN 0 ELSE 1 END, " : '';
-      const rows = db.prepare(`SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY ${first}created_at DESC LIMIT 200`).all(...args);
+      const list = (more, n) => db.prepare(`SELECT * FROM transactions WHERE ${[...where, ...more].join(' AND ')} ORDER BY created_at DESC LIMIT ${n}`).all(...args);
+      const first = sc.all ? list(["pos_status = 'claimed'"], 200) : [];
+      const rows = !sc.all ? list([], 200) : first.length < 200 ? [...first, ...list(["(pos_status IS NULL OR pos_status <> 'claimed')"], 200 - first.length)] : first;
       return { orders: rows.map((t) => ({ transactionId: t.id, storeId: t.store_id, storeName: names[t.store_id], code: t.cart_code, posOrderRef: t.pos_order_ref, posStatus: t.pos_status, status: t.status, brgTotal: t.total, posAmount: t.pos_amount,
         differs: amountDiffers(t), invoiceNo: t.pos_invoice_no, cashier: t.pos_cashier, terminal: t.pos_terminal, claimedAt: t.pos_claimed_at, paidAt: billAt(t), exitStatus: t.exit_status })) };
     });
@@ -990,15 +993,16 @@ export default async function adminRoutes(app) {
       const live = new Date(Date.now() - 2 * 3600_000).toISOString();
       let byStore;
       if (sc.all) {
-        const pay = byStoreId(`SELECT store_id, COUNT(DISTINCT CASE WHEN kind='main' THEN transaction_id END) tx, COALESCE(SUM(amount),0) revenue FROM payments WHERE voided_at IS NULL AND ${sqlLocalDate('collected_at')} = ? GROUP BY store_id`, date);
+        const pay = byStoreId(`SELECT store_id, COUNT(DISTINCT CASE WHEN kind='main' THEN transaction_id END) tx, COALESCE(SUM(amount),0) revenue FROM payments WHERE voided_at IS NULL AND collected_at >= ? AND collected_at < ? GROUP BY store_id`, ...dayRange(date));
         const shop = byStoreId(`SELECT store_id, COUNT(*) n FROM scan_sessions WHERE status IN ('active','locked') AND last_activity >= ? GROUP BY store_id`, live);
         const wait = byStoreId(`SELECT store_id, COUNT(*) n FROM transactions WHERE status='awaiting_counter' GROUP BY store_id`);
         byStore = allStores().filter((x) => x.enabled || pay[x.id] || wait[x.id]).map((x) => ({ storeId: x.id, name: x.name, transactions: pay[x.id]?.tx || 0, revenue: pay[x.id]?.revenue || 0, inStore: shop[x.id]?.n || 0, waiting: wait[x.id]?.n || 0 }));
       }
-      const recent = db.prepare(`SELECT * FROM transactions WHERE ${sc.w()} AND status IN ('paid','awaiting_counter') ORDER BY created_at DESC LIMIT 12`).all(...sc.args)
-        .map((t) => txView(ctx, t));
+      // COALESCE: để CSDL đi theo chỉ mục thời gian từ mới nhất và dừng ở dòng thứ 12, không gom mọi đơn đã thanh toán rồi mới sắp xếp.
+      const last12 = db.prepare(`SELECT * FROM transactions WHERE ${sc.w()} AND COALESCE(status, '') IN ('paid','awaiting_counter') ORDER BY created_at DESC LIMIT 12`).all(...sc.args);
       const inStore = db.prepare(`SELECT COUNT(*) n FROM scan_sessions WHERE ${sc.w()} AND status IN ('active','locked') AND last_activity >= ?`)
         .get(...sc.args, live).n;
+      const recent = txViews(ctx, last12);
       return { date, storeId, tiles: { transactions: d.tx, revenue: d.revenue, cash: d.cash, transfer: d.transfer, other: d.other, checks: d.checks, mismatches: d.mismatches, extraTx: d.extraTx, extraQty: d.extraQty, extraValue: d.extraValue, lessTx: d.lessTx, lineTx: d.lineTx }, inStore, recent, byStore,
         waiting: db.prepare(`SELECT COUNT(*) n FROM transactions WHERE ${sc.w()} AND status='awaiting_counter'`).get(...sc.args).n,
         held: db.prepare(`SELECT COUNT(*) n FROM transactions WHERE ${sc.w()} AND exit_status='held'`).get(...sc.args).n };
@@ -1008,13 +1012,13 @@ export default async function adminRoutes(app) {
     s.get('/transactions', async (req) => {
       const sc = scopeOf(req);
       const where = [sc.w()]; const args = [...sc.args];
-      if (req.query.date) { where.push(`${sqlLocalDate('created_at')} = ?`); args.push(String(req.query.date)); }
+      if (req.query.date) { where.push('created_at >= ? AND created_at < ?'); args.push(...dayRange(String(req.query.date))); }
       if (req.query.status) { where.push('status = ?'); args.push(String(req.query.status)); }
       if (req.query.exit) { where.push('exit_status = ?'); args.push(String(req.query.exit)); }
       const q = normCode(req.query.q);
       if (q) { where.push(`REPLACE(REPLACE(UPPER(id || cart_code || transfer_content), '-', ''), ' ', '') LIKE ?`); args.push(`%${q}%`); }
       const rows = db.prepare(`SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 200`).all(...args);
-      return { transactions: rows.map((t) => txView(ctx, t)) };
+      return { transactions: txViews(ctx, rows) };
     });
     s.get('/transactions/:id', async (req) => {
       const tx = txScoped(req);
@@ -1141,7 +1145,7 @@ export default async function adminRoutes(app) {
       .map((sh) => ({ id: sh.id, storeId: sh.store_id, staffId: sh.staff_id, name: sh.name, kind: sh.kind, startedAt: sh.started_at, endedAt: sh.ended_at, open: !sh.ended_at,
         systemCash: sh.ended_at ? sh.system_cash : shiftStats(db, sh).cash, countedCash: sh.counted_cash, diff: sh.diff, note: sh.note }));
     const transfersOn = (sc, date) => db.prepare(`SELECT p.store_id, p.amount, p.provider, t.transfer_content content, t.id FROM payments p JOIN transactions t ON t.id = p.transaction_id
-        WHERE ${sc.w('p.store_id')} AND p.method = 'qr_transfer' AND p.voided_at IS NULL AND ${sqlLocalDate('p.collected_at')} = ? ORDER BY p.id`).all(...sc.args, date);
+        WHERE ${sc.w('p.store_id')} AND p.method = 'qr_transfer' AND p.voided_at IS NULL AND p.collected_at >= ? AND p.collected_at < ? ORDER BY p.id`).all(...sc.args, ...dayRange(date));
     /** So chuyển khoản trong hệ thống với sao kê (dòng statements mới nhất của ngày, có thể chưa có). */
     const matchTransfers = (rows, stmt) => {
       const sys = rows.map(({ store_id, provider, ...x }) => x);

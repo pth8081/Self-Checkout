@@ -269,13 +269,24 @@ function bankInfo(cfg) {
   return { bin: cfg.bank_bin, name: cfg.bank_name, account: cfg.bank_account, holder: cfg.bank_holder };
 }
 
-export function txView(ctx, tx, { staff = false } = {}) {
+/** Danh sách đơn cho trang quản trị: đọc sẵn chi nhánh, hóa đơn và khoản hoàn bằng vài câu lệnh, không hỏi CSDL theo từng đơn. */
+export function txViews(ctx, rows) {
+  if (!rows.length) return [];
+  const { db } = ctx; const ids = rows.map((t) => t.id), marks = ids.map(() => '?').join(',');
+  const pre = { stores: new Map(), inv: new Map(), refunds: new Map() };
+  for (const id of new Set(rows.map((t) => t.store_id))) pre.stores.set(id, getStoreConfig(db, id));
+  for (const i of db.prepare(`SELECT * FROM invoices WHERE transaction_id IN (${marks}) AND status != 'replaced' ORDER BY id`).all(...ids)) pre.inv.set(i.transaction_id, i); // sau cùng là mới nhất
+  for (const r of db.prepare(`SELECT transaction_id, SUM(amount) s FROM refunds WHERE transaction_id IN (${marks}) GROUP BY transaction_id`).all(...ids)) pre.refunds.set(r.transaction_id, r.s);
+  return rows.map((t) => txView(ctx, t, { pre }));
+}
+
+export function txView(ctx, tx, { staff = false, pre = null } = {}) {
   const { db } = ctx;
-  const { store, cfg } = getStoreConfig(db, tx.store_id);
+  const { store, cfg } = pre ? pre.stores.get(tx.store_id) : getStoreConfig(db, tx.store_id);
   const now = nowIso();
   const paid = tx.status === 'paid';
   const expired = tx.receipt_expires_at && tx.receipt_expires_at < now;
-  const inv = db.prepare(`SELECT * FROM invoices WHERE transaction_id = ? AND status != 'replaced' ORDER BY id DESC LIMIT 1`).get(tx.id);
+  const inv = pre ? pre.inv.get(tx.id) : db.prepare(`SELECT * FROM invoices WHERE transaction_id = ? AND status != 'replaced' ORDER BY id DESC LIMIT 1`).get(tx.id);
   const v = {
     id: tx.id, code: tx.cart_code, status: tx.status, method: tx.method, storeId: tx.store_id,
     subtotal: tx.subtotal, discount: tx.discount, total: tx.total, itemCount: tx.item_count,
@@ -292,7 +303,7 @@ export function txView(ctx, tx, { staff = false } = {}) {
     cartDiff: tx.status === 'paid' ? cartDiffOf(tx) : null,
     posItemCount: tx.status === 'paid' && tx.pos_bill_json ? posCount(JSON.parse(tx.items_json), JSON.parse(tx.pos_bill_json)) : null,
     posDraft: tx.status === 'awaiting_counter' && tx.pos_draft_json ? (() => { const d = JSON.parse(tx.pos_draft_json); return { total: d.amount, itemCount: posCount(JSON.parse(tx.items_json), d.lines), at: d.at, diff: diffLines(JSON.parse(tx.items_json), d.lines) }; })() : null,
-    refundTotal: tx.status === 'paid' ? db.prepare('SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE transaction_id = ?').get(tx.id).s : 0,
+    refundTotal: tx.status !== 'paid' ? 0 : pre ? pre.refunds.get(tx.id) || 0 : db.prepare('SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE transaction_id = ?').get(tx.id).s,
     billEmail: maskEmail(tx.bill_email), billEmailStatus: tx.bill_email_status || null,
     bill: tx.status === 'paid' ? { source: tx.pos_bill_json ? 'pos' : 'brg', total: tx.pos_amount ?? tx.total } : null,
     // Chi nhánh không có bảo vệ: khách ra thẳng, không có mã QR ra cổng.
@@ -301,8 +312,7 @@ export function txView(ctx, tx, { staff = false } = {}) {
   };
   if (tx.method === 'basket') {
     v.editHoldSeconds = scanHoldSeconds(tx);
-    const st = db.prepare('SELECT pos_code FROM stores WHERE id = ?').get(tx.store_id);
-    v.basketQr = encodeBasketShort({ point: st?.pos_code || '', ref: tx.cart_code, at: Date.parse(tx.created_at) }); // dạng ngắn: Dsmart POS lấy danh sách hàng qua API
+    v.basketQr = encodeBasketShort({ point: store.pos_code || '', ref: tx.cart_code, at: Date.parse(tx.created_at) }); // dạng ngắn: Dsmart POS lấy danh sách hàng qua API
   }
   if (tx.status === 'awaiting_counter' && tx.method === 'qr_transfer' && cfg.bank_bin && cfg.bank_account) {
     const b = bankInfo(cfg);
